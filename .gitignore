@@ -1,0 +1,36 @@
+# macOS / Windows / Linux
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini
+*~
+
+# Editores
+.vscode/
+.idea/
+*.swp
+
+# Dependencias y builds locales
+node_modules/
+dist/
+.cache/
+__pycache__/
+*.pyc
+.venv/
+
+# Logs y temporales
+*.log
+*.tmp
+
+# Secretos y configuración local
+.env
+.env.*
+*.pem
+*.key
+
+# Privacidad: copias de seguridad y exportaciones de datos personales
+fitlife-backup*.json
+fitlife-*.json
+*.fitlife-backup
+backups/
+exports/
