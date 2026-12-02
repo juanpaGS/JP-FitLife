@@ -2,65 +2,142 @@
  *
  * - Todas las URLs se resuelven contra el scope del SW, así funciona igual en
  *   http://localhost:8080/ que en https://usuario.github.io/repo/ (subruta).
- * - Sube CACHE_VERSION en cada release para que los clientes actualicen.
+ * - CACHE_VERSION, CORE y OPTIONAL los genera `node tools/update-sw.mjs`
+ *   (versión = hash del contenido): no se editan a mano.
  */
 'use strict';
 
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v1b1325592a'; // generado por tools/update-sw.mjs
 const CACHE_PREFIX = 'fitlife-' + self.registration.scope + '-';
 const PRECACHE = `${CACHE_PREFIX}precache-${CACHE_VERSION}`;
 const RUNTIME = `${CACHE_PREFIX}runtime-${CACHE_VERSION}`;
 
 // Imprescindibles: si alguno falla, la instalación se aborta y se reintenta
 // en la siguiente visita (nunca queda una caché a medias activa).
+// <generated:core>
 const CORE = [
   './',
-  'training.css',
-  'nutrition.css',
   'index.html',
   'app.js',
-  'style.css',
-  'planner.js',
+  'body.js',
+  'charts.js',
+  'checkin.js',
+  'dialog.js',
+  'format.js',
+  'forms.js',
   'icons.js',
-  'assets/display.ttf',
+  'insights.js',
+  'meta.js',
+  'nutrition.css',
   'nutrition.js',
+  'panel.js',
+  'planner.js',
+  'profile.js',
+  'progress.js',
+  'reminder.js',
+  'shell.js',
+  'state.js',
+  'style.css',
+  'training.css',
   'training.js',
+  'ui.js',
+  'update.js',
   'manifest.webmanifest',
+  'assets/display.ttf',
+  'icons/apple-touch-icon.png',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
-  'icons/apple-touch-icon.png',
 ];
+// </generated:core>
 
 // Opcionales: se cachean solo si existen (un 404 se ignora sin romper nada).
+// <generated:optional>
 const OPTIONAL = [
   'assets/hero.jpg',
   'assets/meal.jpg',
+  'assets/exercises/Band_Assisted_Pull-Up-0.jpg',
+  'assets/exercises/Band_Assisted_Pull-Up-1.jpg',
+  'assets/exercises/Band_Hip_Adductions-0.jpg',
+  'assets/exercises/Band_Hip_Adductions-1.jpg',
+  'assets/exercises/Barbell_Ab_Rollout-0.jpg',
+  'assets/exercises/Barbell_Ab_Rollout-1.jpg',
   'assets/exercises/Barbell_Bench_Press_-_Medium_Grip-0.jpg',
   'assets/exercises/Barbell_Bench_Press_-_Medium_Grip-1.jpg',
   'assets/exercises/Barbell_Hip_Thrust-0.jpg',
   'assets/exercises/Barbell_Hip_Thrust-1.jpg',
+  'assets/exercises/Barbell_Shoulder_Press-0.jpg',
+  'assets/exercises/Barbell_Shoulder_Press-1.jpg',
   'assets/exercises/Barbell_Squat-0.jpg',
   'assets/exercises/Barbell_Squat-1.jpg',
+  'assets/exercises/Barbell_Walking_Lunge-0.jpg',
+  'assets/exercises/Barbell_Walking_Lunge-1.jpg',
+  'assets/exercises/Bent_Over_Barbell_Row-0.jpg',
+  'assets/exercises/Bent_Over_Barbell_Row-1.jpg',
   'assets/exercises/Butt_Lift_Bridge-0.jpg',
   'assets/exercises/Butt_Lift_Bridge-1.jpg',
+  'assets/exercises/Calf_Press_On_The_Leg_Press_Machine-0.jpg',
+  'assets/exercises/Calf_Press_On_The_Leg_Press_Machine-1.jpg',
   'assets/exercises/Dead_Bug-0.jpg',
   'assets/exercises/Dead_Bug-1.jpg',
+  'assets/exercises/Dumbbell_Bench_Press-0.jpg',
+  'assets/exercises/Dumbbell_Bench_Press-1.jpg',
+  'assets/exercises/Dumbbell_Rear_Lunge-0.jpg',
+  'assets/exercises/Dumbbell_Rear_Lunge-1.jpg',
+  'assets/exercises/Dumbbell_Step_Ups-0.jpg',
+  'assets/exercises/Dumbbell_Step_Ups-1.jpg',
+  'assets/exercises/Face_Pull-0.jpg',
+  'assets/exercises/Face_Pull-1.jpg',
   'assets/exercises/Farmers_Walk-0.jpg',
   'assets/exercises/Farmers_Walk-1.jpg',
+  'assets/exercises/Floor_Glute-Ham_Raise-0.jpg',
+  'assets/exercises/Floor_Glute-Ham_Raise-1.jpg',
+  'assets/exercises/Front_Squat_Clean_Grip-0.jpg',
+  'assets/exercises/Front_Squat_Clean_Grip-1.jpg',
   'assets/exercises/Goblet_Squat-0.jpg',
   'assets/exercises/Goblet_Squat-1.jpg',
+  'assets/exercises/Inverted_Row-0.jpg',
+  'assets/exercises/Inverted_Row-1.jpg',
+  'assets/exercises/Kettlebell_One-Legged_Deadlift-0.jpg',
+  'assets/exercises/Kettlebell_One-Legged_Deadlift-1.jpg',
+  'assets/exercises/Leg_Press-0.jpg',
+  'assets/exercises/Leg_Press-1.jpg',
+  'assets/exercises/Lying_Leg_Curls-0.jpg',
+  'assets/exercises/Lying_Leg_Curls-1.jpg',
+  'assets/exercises/Monster_Walk-0.jpg',
+  'assets/exercises/Monster_Walk-1.jpg',
   'assets/exercises/One-Arm_Dumbbell_Row-0.jpg',
   'assets/exercises/One-Arm_Dumbbell_Row-1.jpg',
+  'assets/exercises/One-Arm_Kettlebell_Swings-0.jpg',
+  'assets/exercises/One-Arm_Kettlebell_Swings-1.jpg',
   'assets/exercises/Pallof_Press-0.jpg',
   'assets/exercises/Pallof_Press-1.jpg',
+  'assets/exercises/Plank-0.jpg',
+  'assets/exercises/Plank-1.jpg',
   'assets/exercises/Pushups-0.jpg',
   'assets/exercises/Pushups-1.jpg',
   'assets/exercises/Romanian_Deadlift-0.jpg',
   'assets/exercises/Romanian_Deadlift-1.jpg',
+  'assets/exercises/Seated_Calf_Raise-0.jpg',
+  'assets/exercises/Seated_Calf_Raise-1.jpg',
+  'assets/exercises/Side_Bridge-0.jpg',
+  'assets/exercises/Side_Bridge-1.jpg',
+  'assets/exercises/Single_Leg_Glute_Bridge-0.jpg',
+  'assets/exercises/Single_Leg_Glute_Bridge-1.jpg',
+  'assets/exercises/Split_Squat_with_Dumbbells-0.jpg',
+  'assets/exercises/Split_Squat_with_Dumbbells-1.jpg',
+  'assets/exercises/Standing_Cable_Wood_Chop-0.jpg',
+  'assets/exercises/Standing_Cable_Wood_Chop-1.jpg',
+  'assets/exercises/Standing_Calf_Raises-0.jpg',
+  'assets/exercises/Standing_Calf_Raises-1.jpg',
+  'assets/exercises/Sumo_Deadlift-0.jpg',
+  'assets/exercises/Sumo_Deadlift-1.jpg',
+  'assets/exercises/Thigh_Adductor-0.jpg',
+  'assets/exercises/Thigh_Adductor-1.jpg',
   'icons/favicon-32.png',
   'icons/icon-maskable-192.png',
 ];
+// </generated:optional>
 
 const scopeUrl = (path) => new URL(path, self.registration.scope).href;
 const INDEX_URL = scopeUrl('index.html');

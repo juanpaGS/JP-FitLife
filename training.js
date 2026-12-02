@@ -3,7 +3,8 @@
  * Módulo ES, sin dependencias. Se integra con mount(root, ctx).
  *
  * Integración
- *   import { mount, trainingSummary } from './training.js';
+ *   import { mount, trainingSummary, trainingWeeks, personalRecords,
+ *            isValidTrainingState } from './training.js';
  *   mount(document.querySelector('#training'), ctx);
  *   const progreso = trainingSummary(ctx); // { sets, exercises }
  *
@@ -23,16 +24,22 @@
  * Estado (namespace propio, nunca toca otras preferencias)
  *   state.training = {
  *     version: 1,
- *     settings: { phase: 'auto' | 'return' | 'build' | 'maintain' },
- *     logs: { 'YYYY-MM-DD': { day, exercises: { id: {
+ *     settings: { phase: 'auto' | 'return' | 'build' | 'maintain', restSound?: boolean },
+ *     logs: { 'YYYY-MM-DD': { day, rpe?, notes?, updatedAt?, exercises: { id: {
  *       sets: [{ weight, reps }],          // ejercicio principal (formato original)
  *       variant?: 'id-de-variante',        // sustituto elegido ese día; si falta, el principal
  *       variants?: { 'id': { sets: [...] } } // series de cada sustituto, con historial propio
  *     } } } }
  *   }
  *   Los campos nuevos son aditivos: los registros anteriores siguen siendo válidos.
- *   Cambiar de variante no borra series; el historial, el volumen y el botón «Usar»
- *   solo comparan series de la misma variante (cada una tiene su unidad y su carga).
+ *   - rpe: esfuerzo percibido de la sesión (entero 1–10); notes: texto libre (máx. 500).
+ *   - settings.restSound: pitido al terminar el descanso (por defecto activado).
+ *   Cambiar de variante no borra series; el historial, el volumen, los récords y el
+ *   botón «Usar» solo comparan series de la misma variante (cada una tiene su
+ *   unidad y su carga).
+ *   El tipo de sesión del día (entry.day) sigue al plan mientras no haya series
+ *   hechas; en cuanto hay trabajo registrado, ese trabajo manda: trainingSummary
+ *   cuenta lo registrado aunque el plan del día cambie después.
  *
  * Vuelta progresiva (fase automática)
  *   Se activa al empezar o tras más de 14 días sin sesiones de fuerza/core/fútbol
@@ -40,9 +47,15 @@
  *   por ejercicio principal (3 en la etapa 2), tope de 8 (12) series, y los
  *   accesorios al final, marcados como opcionales y con una serie menos.
  *
- * trainingSummary cuenta series registradas con repeticiones > 0 (en todas las
- * variantes) y ejercicios con al menos una serie registrada para el día y la
- * fecha de ctx.
+ * API pública
+ *   mount(root, ctx)                    pinta y gestiona la vista; devuelve { destroy, refresh, getSummary }.
+ *   trainingSummary(ctx)                { sets, exercises } de la fecha (series con repeticiones > 0).
+ *   trainingWeeks(state, endDate, n)    n semanas lunes–domingo que terminan en la de endDate (más antigua primero):
+ *                                       { weekStart, sets, exercises, sessions, volumeKg }.
+ *                                       «exercises» suma, día a día, los ejercicios con alguna serie hecha.
+ *   personalRecords(state, limit)       los récords más recientes: { exerciseId, name, variant, kind, value, unit, date }.
+ *   isValidTrainingState(value)         comprueba la forma de state.training (para importar copias).
+ *   Todas toleran datos corruptos sin lanzar excepciones.
  */
 var NS = 'training';
 var VERSION = 1;
@@ -54,25 +67,79 @@ var PHASE_LABELS = {
   build: 'Construcción',
   maintain: 'Mantenimiento'
 };
-const photoByName = {
-  "Sentadilla trasera": "Barbell_Squat",
-  "Peso muerto rumano": "Romanian_Deadlift",
-  "Press banca": "Barbell_Bench_Press_-_Medium_Grip",
-  "Remo con mancuerna": "One-Arm_Dumbbell_Row",
-  "Dead bug": "Dead_Bug",
-  "Press Pallof": "Pallof_Press",
-  "Pallof en polea": "Pallof_Press",
-  "Paseo del granjero": "Farmers_Walk",
-  "Empuje de cadera": "Barbell_Hip_Thrust",
-  "Puente de glúteo": "Butt_Lift_Bridge",
-  "Sentadilla goblet": "Goblet_Squat",
-  "Flexiones": "Pushups"
+
+/* Fotos: free-exercise-db (dominio público). El nombre es el del ejercicio o sustituto
+ * tal y como aparece en la tarjeta; los ficheros están en assets/exercises/<id>-0.jpg y -1.jpg. */
+var photoByName = {
+  'Sentadilla trasera': 'Barbell_Squat',
+  'Sentadilla goblet': 'Goblet_Squat',
+  'Sentadilla frontal': 'Front_Squat_Clean_Grip',
+  'Prensa de piernas': 'Leg_Press',
+  'Sentadilla búlgara': 'Split_Squat_with_Dumbbells',
+  'Zancada caminando': 'Barbell_Walking_Lunge',
+  'Zancada inversa': 'Dumbbell_Rear_Lunge',
+  'Subida al cajón': 'Dumbbell_Step_Ups',
+  'Peso muerto rumano': 'Romanian_Deadlift',
+  'Peso muerto rumano bilateral': 'Romanian_Deadlift',
+  'Peso muerto sumo': 'Sumo_Deadlift',
+  'Peso muerto a una pierna': 'Kettlebell_One-Legged_Deadlift',
+  'Curl femoral': 'Lying_Leg_Curls',
+  'Curl nórdico': 'Floor_Glute-Ham_Raise',
+  'Empuje de cadera': 'Barbell_Hip_Thrust',
+  'Puente de glúteo': 'Butt_Lift_Bridge',
+  'Puente a una pierna': 'Single_Leg_Glute_Bridge',
+  'Swing con kettlebell': 'One-Arm_Kettlebell_Swings',
+  'Press banca': 'Barbell_Bench_Press_-_Medium_Grip',
+  'Press con mancuernas': 'Dumbbell_Bench_Press',
+  'Press militar': 'Barbell_Shoulder_Press',
+  'Flexiones': 'Pushups',
+  'Remo con mancuerna': 'One-Arm_Dumbbell_Row',
+  'Remo con barra': 'Bent_Over_Barbell_Row',
+  'Remo invertido': 'Inverted_Row',
+  'Dominadas asistidas': 'Band_Assisted_Pull-Up',
+  'Face pull': 'Face_Pull',
+  'Elevación de gemelos': 'Standing_Calf_Raises',
+  'Sóleo sentado': 'Seated_Calf_Raise',
+  'Gemelo en prensa': 'Calf_Press_On_The_Leg_Press_Machine',
+  'Aducción con banda': 'Band_Hip_Adductions',
+  'Aductores en máquina': 'Thigh_Adductor',
+  'Monster walk': 'Monster_Walk',
+  'Press Pallof': 'Pallof_Press',
+  'Pallof': 'Pallof_Press',
+  'Pallof en polea': 'Pallof_Press',
+  'Leñador en polea': 'Standing_Cable_Wood_Chop',
+  'Dead bug': 'Dead_Bug',
+  'Plancha frontal': 'Plank',
+  'Plancha lateral': 'Side_Bridge',
+  'Rueda abdominal': 'Barbell_Ab_Rollout',
+  'Paseo del granjero': 'Farmers_Walk'
 };
+/* Imágenes que se parecen al ejercicio pero no son idénticas: se avisa en el pie de foto. */
+var photoNote = {
+  'Curl nórdico': 'imagen de referencia: la misma bajada con los pies sujetos por un compañero',
+  'Sentadilla búlgara': 'imagen con mancuernas',
+  'Subida al cajón': 'imagen con mancuernas',
+  'Swing con kettlebell': 'imagen a una mano',
+  'Peso muerto a una pierna': 'imagen con kettlebell',
+  'Elevación de gemelos': 'imagen en máquina',
+  'Zancada caminando': 'imagen con barra',
+  'Rueda abdominal': 'imagen con barra con discos',
+  'Pallof en polea': 'imagen en polea',
+  'Peso muerto rumano bilateral': 'imagen del peso muerto rumano con barra'
+};
+function photoSafe(text) {
+  return String(text).replace(/[&<>"']/g, function (character) { return ESCAPES[character]; });
+}
 function exercisePhotos(name) {
-  const file = photoByName[name];
-  if (!file) return '';
-  const images = [0,1].map((i) => '<img loading="lazy" src="./assets/exercises/'+file+'-'+i+'.jpg" alt="'+name+', posición '+(i+1)+'">').join('');
-  return '<figure class="exercise-photos">'+images+'<figcaption>'+name+' · Free Exercise DB</figcaption></figure>';
+  if (!Object.prototype.hasOwnProperty.call(photoByName, name)) return '';
+  var file = photoByName[name];
+  var safeName = photoSafe(name);
+  var images = '';
+  for (var i = 0; i < 2; i += 1) {
+    images += '<img loading="lazy" decoding="async" width="400" height="267" src="./assets/exercises/' + file + '-' + i + '.jpg" alt="' + safeName + ', posición ' + (i + 1) + ' de 2">';
+  }
+  var note = Object.prototype.hasOwnProperty.call(photoNote, name) ? ' (' + photoSafe(photoNote[name]) + ')' : '';
+  return '<figure class="exercise-photos">' + images + '<figcaption>' + safeName + note + ' · Free Exercise DB</figcaption></figure>';
 }
 
 var BASE_VARIANT = 'base';
@@ -86,6 +153,11 @@ var RETURN_SET_CAP = [0, 8, 12];
 var STALE_DAYS = 28;
 var UNIT_LABEL = { reps: 'reps', pasos: 'pasos', seg: 's', min: 'min', m: 'm' };
 var UNIT_LONG = { reps: 'repeticiones', pasos: 'pasos', seg: 'segundos', min: 'minutos', m: 'metros' };
+var NOTES_MAX = 500;
+var MAX_SETS_PER_EXERCISE = 5000;
+var MAX_LOG_DATES = 20000;
+var KEY_MAX = 80;
+var FORBIDDEN_KEYS = ['__proto__', 'constructor', 'prototype'];
 var ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 var numberFormatter = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 });
 var integerFormatter = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0 });
@@ -247,6 +319,7 @@ function ensureState(ctx) {
     training.settings = {};
   }
   if (!phaseSettingIsValid(training.settings.phase)) training.settings.phase = 'auto';
+  if (training.settings.restSound !== undefined && typeof training.settings.restSound !== 'boolean') delete training.settings.restSound;
   if (!training.logs || typeof training.logs !== 'object' || Array.isArray(training.logs)) {
     training.logs = {};
   }
@@ -302,7 +375,11 @@ function asVariant(exercise, key) {
     repMin: spec.repMin,
     repMax: spec.repMax,
     variantKey: spec.key,
-    baseName: exercise.name
+    baseName: exercise.name,
+    cues: spec.cues || exercise.cues,
+    why: spec.why || exercise.why,
+    basis: spec.basis || exercise.basis,
+    ownTechnique: Boolean(spec.cues)
   });
 }
 
@@ -346,7 +423,9 @@ function ensureDayLog(training, date, dayKey) {
     entry = {};
     training.logs[date] = entry;
   }
-  if (!entry.day) entry.day = dayKey;
+  // El tipo de sesión sigue al plan del día mientras no haya series hechas; con trabajo
+  // registrado ya no cambia (el trabajo manda) y trainingSummary lo cuenta igualmente.
+  if (dayKey && (!entry.day || !entryHasWork(entry))) entry.day = dayKey;
   if (!isPlainObject(entry.exercises)) entry.exercises = {};
   return entry;
 }
@@ -436,7 +515,7 @@ function getLoadDates(training) {
 function autoPhaseInfo(training, date) {
   var dates = getLoadDates(training).filter(function (item) { return item < date; });
   if (!dates.length) {
-    return { key: 'return', stage: 1, stages: 1, breakDays: null, reason: 'Todavía no hay sesiones de fuerza anteriores registradas.' };
+    return { key: 'return', stage: 1, stages: 2, breakDays: null, reason: 'Todavía no hay sesiones de fuerza anteriores registradas.' };
   }
   var start = dates[0];
   var startGap = null;
@@ -453,7 +532,8 @@ function autoPhaseInfo(training, date) {
     start = date;
     startGap = gapNow;
   }
-  var stages = startGap !== null && startGap >= LONG_BREAK_DAYS ? 2 : 1;
+  // Sin historial anterior no se sabe cuánto tiempo llevas parado: se asume una pausa larga.
+  var stages = startGap === null || startGap >= LONG_BREAK_DAYS ? 2 : 1;
   var elapsed = daysBetween(start, date);
   if (elapsed < stages * STAGE_DAYS) {
     var reason;
@@ -501,16 +581,43 @@ function phaseAdjustsDay(dayKey) {
   return LOAD_DAYS.indexOf(dayKey) !== -1;
 }
 
+/**
+ * Segundos que dura una serie: el trabajo por tiempo o distancia manda; por repeticiones
+ * se cuentan unos 4 s cada una (día.pace.rep) con un mínimo por colocarse (día.pace.min).
+ */
+function setSeconds(exercise, pace) {
+  var rep = pace && pace.rep ? pace.rep : 4;
+  var minimum = pace && pace.min ? pace.min : 30;
+  var top = exercise.repMax || exercise.repMin || 10;
+  var sides = exercise.sided ? 2 : 1;
+  if (exercise.unit === 'min') return top * 60;
+  if (exercise.unit === 'seg') return (top + 6) * sides;
+  if (exercise.unit === 'm') return 30 * sides;
+  if (exercise.unit === 'pasos') return 25 * sides;
+  return Math.max(minimum, top * rep) * sides;
+}
+
+/**
+ * Duración aproximada en minutos (redondeada a 5): series, descansos, cambio de
+ * ejercicio (día.transition, 60 s por defecto), calentamiento y cierre.
+ */
 function estimateMinutes(day, items) {
   var seconds = 0;
+  var transition = day.transition !== undefined ? day.transition : 60;
   for (var i = 0; i < items.length; i += 1) {
     var item = items[i];
-    // 40 s por serie, descansos entre series y 1 min para cambiar de ejercicio.
-    seconds += item.target * 40 + Math.max(0, item.target - 1) * item.exercise.restSec + 60;
+    seconds += item.target * setSeconds(item.exercise, day.pace) + Math.max(0, item.target - 1) * item.exercise.restSec + transition;
   }
   var warmup = parseInt(day.warmupDuration, 10) || 0;
   var minutes = seconds / 60 + warmup + (day.ramp ? 4 : 0) + 3;
   return Math.ceil(minutes / 5) * 5;
+}
+
+/** Copia del ejercicio con otro rango de repeticiones (p. ej. la versión suave de la vuelta). */
+function withReps(exercise, repMin, repMax) {
+  var copy = Object.assign({}, exercise, { repMin: repMin, repMax: repMax });
+  copy.variants = buildVariants(copy);
+  return copy;
 }
 
 /**
@@ -525,6 +632,7 @@ function buildPlan(day, dayKey, phase) {
   var i;
   for (i = 0; i < day.exercises.length; i += 1) {
     var exercise = day.exercises[i];
+    if (returning && exercise.retReps) exercise = withReps(exercise, exercise.retReps[0], exercise.retReps[1]);
     var accessory = returning && exercise.ret === 'opt';
     var target = exercise.sets;
     if (returning) target = Math.max(1, Math.min(exercise.sets, accessory ? phase.stage : phase.stage + 1));
@@ -823,92 +931,808 @@ function variantMeta(spec) {
   return 'Objetivo: ' + range + ' ' + (UNIT_LONG[spec.unit] || 'repeticiones') + (spec.sided ? ' por lado' : '') + ' · ' + (spec.weighted ? 'con peso' : 'sin peso');
 }
 
+/* Fechas locales ---------------------------------------------------------------
+ * Se opera con año/mes/día (sin toISOString ni husos horarios): una fecha
+ * 'YYYY-MM-DD' significa siempre ese día del calendario, también al cambiar la hora.
+ */
+function formatISO(year, month, day) {
+  return ('0000' + year).slice(-4) + '-' + pad2(month) + '-' + pad2(day);
+}
 
+function addDays(iso, amount) {
+  var parsed = parseISODate(iso);
+  if (!parsed) return null;
+  var shifted = new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.day + amount));
+  return formatISO(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, shifted.getUTCDate());
+}
+
+/** Lunes de la semana (lunes–domingo) a la que pertenece la fecha. */
+function mondayOf(iso) {
+  var parsed = parseISODate(iso);
+  if (!parsed) return null;
+  var weekday = (new Date(parsed.time).getUTCDay() + 6) % 7;
+  return addDays(iso, -weekday);
+}
+
+function roundTo(value, decimals) {
+  var factor = Math.pow(10, decimals);
+  return Math.round(value * factor) / factor;
+}
+
+function hasOwn(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
+
+/** Fechas con registro (válidas), de la más antigua a la más reciente. */
+function sortedLogDates(training) {
+  var dates = [];
+  if (!training || !isPlainObject(training.logs)) return dates;
+  var keys = Object.keys(training.logs);
+  for (var i = 0; i < keys.length; i += 1) {
+    if (parseISODate(keys[i])) dates.push(keys[i]);
+  }
+  dates.sort();
+  return dates;
+}
+
+/** Estado interno a partir de lo que reciba la API pública: state completo o state.training. */
+function trainingOf(state) {
+  if (!isPlainObject(state)) return null;
+  var training = hasOwn(state, NS) ? state[NS] : (isPlainObject(state.logs) ? state : null);
+  return isPlainObject(training) && isPlainObject(training.logs) ? training : null;
+}
+
+/* Índice de ejercicios --------------------------------------------------------
+ * Resuelve un id guardado en el registro (da igual el día en que se hizo) al
+ * ejercicio con su unidad, su carga y sus variantes. Los ids desconocidos se ignoran.
+ */
+var exerciseIndexCache = null;
+
+function exerciseIndex() {
+  if (exerciseIndexCache) return exerciseIndexCache;
+  var index = Object.create(null);
+  var dayKeys = Object.keys(DAYS);
+  for (var i = 0; i < dayKeys.length; i += 1) {
+    var list = DAYS[dayKeys[i]].exercises;
+    for (var j = 0; j < list.length; j += 1) {
+      if (!index[list[j].id]) index[list[j].id] = list[j];
+    }
+  }
+  var ids = Object.keys(BASE);
+  for (var k = 0; k < ids.length; k += 1) {
+    if (!index[ids[k]]) index[ids[k]] = p(ids[k]);
+  }
+  exerciseIndexCache = index;
+  return index;
+}
+
+function lookupExercise(id) {
+  if (typeof id !== 'string') return null;
+  var index = exerciseIndex();
+  return index[id] || null;
+}
+
+/* Récords -------------------------------------------------------------------
+ * Por ejercicio y variante (historiales separados):
+ *   weight  mayor peso con repeticiones hechas (ejercicios con carga)
+ *   e1rm    1RM estimado de Epley, peso × (1 + reps / 30), con 1–12 repeticiones
+ *   reps    más repeticiones (ejercicios sin carga)
+ *   time    mayor tiempo (isométricos y trabajo por minutos)
+ * Los ejercicios de calentamiento, movilidad y recuperación (noRecord) no tienen récords.
+ */
+var RECORD_ORDER = ['e1rm', 'weight', 'reps', 'time'];
+var RECORD_LABEL = { weight: 'Peso', e1rm: '1RM estimado', reps: 'Repeticiones', time: 'Tiempo' };
+
+function recordKindsFor(exercise) {
+  if (!exercise || exercise.noRecord) return [];
+  if (exercise.weighted) return exercise.unit === 'reps' ? ['weight', 'e1rm'] : ['weight'];
+  if (exercise.unit === 'reps') return ['reps'];
+  if (exercise.unit === 'seg' || exercise.unit === 'min') return ['time'];
+  return [];
+}
+
+function epley(weight, reps) {
+  return weight * (1 + reps / 30);
+}
+
+function setMetric(set, kind) {
+  if (!isPlainObject(set) || !isSetDone(set)) return null;
+  var weight = numberOrNull(set.weight);
+  var reps = numberOrNull(set.reps);
+  if (kind === 'weight') return weight !== null && weight > 0 ? weight : null;
+  if (kind === 'e1rm') return weight !== null && weight > 0 && reps <= 12 ? roundTo(epley(weight, reps), 1) : null;
+  return reps;
+}
+
+function recordUnitFor(exercise, kind) {
+  if (kind === 'weight' || kind === 'e1rm') return 'kg';
+  if (kind === 'time') return exercise.unit === 'min' ? 'min' : 's';
+  return 'reps';
+}
+
+function recordValueText(exercise, kind, value) {
+  if (kind === 'weight' || kind === 'e1rm') return formatKg(value);
+  return formatNumber(value) + ' ' + recordUnitFor(exercise, kind);
+}
+
+/** Mejor valor de cada tipo de récord entre las series hechas: { kind: value }. */
+function bestByKind(exercise, sets) {
+  var best = {};
+  var kinds = recordKindsFor(exercise);
+  for (var i = 0; i < sets.length; i += 1) {
+    for (var j = 0; j < kinds.length; j += 1) {
+      var value = setMetric(sets[i], kinds[j]);
+      if (value !== null && (best[kinds[j]] === undefined || value > best[kinds[j]])) best[kinds[j]] = value;
+    }
+  }
+  return best;
+}
+
+function doneSetsOf(sets) {
+  var done = [];
+  if (!Array.isArray(sets)) return done;
+  for (var i = 0; i < sets.length; i += 1) {
+    if (isSetDone(sets[i])) done.push(sets[i]);
+  }
+  return done;
+}
+
+/**
+ * Sesiones con series hechas de ESTA variante, de la más antigua a la más reciente.
+ * Con beforeDate solo se incluyen fechas anteriores (el histórico contra el que se compara).
+ */
+function variantSessions(training, exerciseId, key, beforeDate) {
+  var dates = sortedLogDates(training);
+  var sessions = [];
+  for (var i = 0; i < dates.length; i += 1) {
+    if (beforeDate && dates[i] >= beforeDate) break;
+    var done = doneSetsOf(getVariantSets(getExerciseLog(training, dates[i], exerciseId), key));
+    if (done.length) sessions.push({ date: dates[i], sets: done });
+  }
+  return sessions;
+}
+
+/** Mejor valor histórico por tipo de récord antes de una fecha: { kind: value }. */
+function historyBests(exercise, sessions) {
+  var best = {};
+  for (var i = 0; i < sessions.length; i += 1) {
+    var current = bestByKind(exercise, sessions[i].sets);
+    var kinds = Object.keys(current);
+    for (var j = 0; j < kinds.length; j += 1) {
+      if (best[kinds[j]] === undefined || current[kinds[j]] > best[kinds[j]]) best[kinds[j]] = current[kinds[j]];
+    }
+  }
+  return best;
+}
+
+/**
+ * Qué series de hoy superan el histórico de fechas anteriores. Sin histórico no hay
+ * récord que batir: la primera vez que se registra un ejercicio no se premia.
+ * Devuelve { perSet: [[kinds]...], summary: [{ kind, value, previous }] }.
+ */
+function recordCheck(exercise, bests, sets) {
+  var kinds = recordKindsFor(exercise);
+  var perSet = [];
+  var top = {};
+  for (var i = 0; i < sets.length; i += 1) {
+    var flags = [];
+    for (var j = 0; j < kinds.length; j += 1) {
+      var kind = kinds[j];
+      var value = setMetric(sets[i], kind);
+      if (value === null || bests[kind] === undefined) continue;
+      if (value > bests[kind]) {
+        flags.push(kind);
+        if (top[kind] === undefined || value > top[kind]) top[kind] = value;
+      }
+    }
+    perSet.push(flags);
+  }
+  var summary = [];
+  for (var k = 0; k < RECORD_ORDER.length; k += 1) {
+    if (top[RECORD_ORDER[k]] !== undefined) summary.push({ kind: RECORD_ORDER[k], value: top[RECORD_ORDER[k]], previous: bests[RECORD_ORDER[k]] });
+  }
+  return { perSet: perSet, summary: summary };
+}
+
+function recordSummaryText(exercise, summary) {
+  var parts = [];
+  for (var i = 0; i < summary.length; i += 1) {
+    parts.push(RECORD_LABEL[summary[i].kind] + ': ' + recordValueText(exercise, summary[i].kind, summary[i].value) + ' (antes ' + recordValueText(exercise, summary[i].kind, summary[i].previous) + ')');
+  }
+  return parts.join(' · ');
+}
+
+/** Todos los récords del estado (uno por ejercicio, variante y tipo), con la fecha en que se batieron. */
+function computeRecords(training) {
+  var dates = sortedLogDates(training);
+  var running = {};
+  var order = [];
+  for (var i = 0; i < dates.length; i += 1) {
+    var entry = getDayLog(training, dates[i]);
+    if (!entry || !isPlainObject(entry.exercises)) continue;
+    var ids = Object.keys(entry.exercises);
+    for (var j = 0; j < ids.length; j += 1) {
+      var base = lookupExercise(ids[j]);
+      var log = entry.exercises[ids[j]];
+      if (!base || !isPlainObject(log)) continue;
+      for (var v = 0; v < base.variants.length; v += 1) {
+        var spec = base.variants[v];
+        var done = doneSetsOf(getVariantSets(log, spec.key));
+        if (!done.length) continue;
+        var effective = asVariant(base, spec.key);
+        var best = bestByKind(effective, done);
+        var kinds = Object.keys(best);
+        for (var k = 0; k < kinds.length; k += 1) {
+          var id = ids[j] + '|' + spec.key + '|' + kinds[k];
+          if (!running[id] || best[kinds[k]] > running[id].value) {
+            if (!running[id]) order.push(id);
+            running[id] = {
+              exerciseId: ids[j],
+              name: effective.name,
+              variant: spec.key,
+              kind: kinds[k],
+              value: best[kinds[k]],
+              unit: recordUnitFor(effective, kinds[k]),
+              date: dates[i]
+            };
+          }
+        }
+      }
+    }
+  }
+  var list = [];
+  for (var n = 0; n < order.length; n += 1) list.push(running[order[n]]);
+  list.sort(function (a, b) {
+    if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+    if (a.name !== b.name) return a.name < b.name ? -1 : 1;
+    return RECORD_ORDER.indexOf(a.kind) - RECORD_ORDER.indexOf(b.kind);
+  });
+  return list;
+}
+
+/* Historial por ejercicio ---------------------------------------------------- */
+
+var HISTORY_SESSIONS = 6;
+
+function chartKindFor(exercise) {
+  var kinds = recordKindsFor(exercise);
+  if (!kinds.length) return null;
+  return kinds.indexOf('e1rm') !== -1 ? 'e1rm' : kinds[0];
+}
+
+function chartLabelFor(exercise, kind) {
+  if (kind === 'e1rm') return '1RM estimado';
+  if (kind === 'weight') return 'Peso máximo';
+  if (kind === 'reps') return 'Máximo de repeticiones';
+  return exercise.unit === 'min' ? 'Mayor duración' : 'Mayor tiempo';
+}
+
+/** Últimas sesiones (más reciente primero) con su mejor serie, su trabajo total y el valor del gráfico. */
+function recentSessions(exercise, sessions, max) {
+  var kind = chartKindFor(exercise);
+  var list = [];
+  for (var i = sessions.length - 1; i >= 0 && list.length < max; i -= 1) {
+    var sets = sessions[i].sets;
+    var stats = exerciseStats(exercise, sets.length, sets, 'build');
+    var bests = bestByKind(exercise, sets);
+    list.push({
+      date: sessions[i].date,
+      best: topSetText(exercise, sets) || '—',
+      work: workText(exercise, stats) || '—',
+      value: kind && bests[kind] !== undefined ? bests[kind] : null
+    });
+  }
+  return list;
+}
+
+/** Frase que resume la tendencia (antiguo → reciente), también para lectores de pantalla. */
+function trendText(label, suffix, points) {
+  if (points.length < 2) return '';
+  var first = points[0];
+  var last = points[points.length - 1];
+  var change = last.value - first.value;
+  var span = 'entre el ' + formatShortDate(first.date) + ' y el ' + formatShortDate(last.date) + ' (' + points.length + ' sesiones)';
+  if (Math.abs(change) < 0.05) return label + ' se mantiene en ' + formatNumber(last.value) + suffix + ' ' + span + '.';
+  var percent = first.value > 0 ? ', ' + (change > 0 ? '+' : '') + Math.round((change / first.value) * 100) + ' %' : '';
+  return label + (change > 0 ? ' sube' : ' baja') + ' de ' + formatNumber(first.value) + suffix + ' a ' + formatNumber(last.value) + suffix + ' ' + span + percent + '.';
+}
+
+/** Línea del historial: SVG sin texto (las cifras van en HTML), con la tabla como alternativa accesible. */
+function sparklineSvg(points, description) {
+  var width = 300;
+  var height = 92;
+  var padX = 12;
+  var padY = 12;
+  var min = points[0].value;
+  var max = points[0].value;
+  var i;
+  for (i = 1; i < points.length; i += 1) {
+    if (points[i].value < min) min = points[i].value;
+    if (points[i].value > max) max = points[i].value;
+  }
+  var range = max - min;
+  var coords = [];
+  for (i = 0; i < points.length; i += 1) {
+    var x = points.length === 1 ? width / 2 : padX + (i * (width - 2 * padX)) / (points.length - 1);
+    var y = range === 0 ? height / 2 : height - padY - ((points[i].value - min) / range) * (height - 2 * padY);
+    coords.push({ x: roundTo(x, 1), y: roundTo(y, 1) });
+  }
+  var line = '';
+  var dots = '';
+  for (i = 0; i < coords.length; i += 1) {
+    line += (i ? ' ' : '') + coords[i].x + ',' + coords[i].y;
+    dots += '<circle cx="' + coords[i].x + '" cy="' + coords[i].y + '" r="' + (i === coords.length - 1 ? 5 : 3.5) + '"></circle>';
+  }
+  return '<svg class="tr-chart" viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="' + photoSafe(description) + '" focusable="false">' +
+    '<line class="tr-chart-base" x1="' + padX + '" y1="' + (height - 4) + '" x2="' + (width - padX) + '" y2="' + (height - 4) + '"></line>' +
+    (coords.length > 1 ? '<polyline class="tr-chart-line" fill="none" points="' + line + '"></polyline>' : '') +
+    '<g class="tr-chart-dots">' + dots + '</g></svg>';
+}
+
+/* Cierre de sesión: RPE y notas ---------------------------------------------- */
+
+var RPE_SCALE = {
+  1: 'Muy suave',
+  2: 'Suave',
+  3: 'Ligero',
+  4: 'Algo exigente',
+  5: 'Moderado',
+  6: 'Exigente',
+  7: 'Duro',
+  8: 'Muy duro',
+  9: 'Casi al límite',
+  10: 'Máximo'
+};
+
+function normalizeRpe(value) {
+  var number = numberOrNull(value);
+  if (number === null) return null;
+  number = Math.round(number);
+  return number >= 1 && number <= 10 ? number : null;
+}
+
+function normalizeNotes(value) {
+  if (typeof value !== 'string') return '';
+  var text = value.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+  return text.length > NOTES_MAX ? text.slice(0, NOTES_MAX) : text;
+}
+
+var PAIN_STEMS = ['dolor', 'duele', 'duelen', 'dolia', 'dolio', 'molest', 'punzad', 'pinchaz', 'tiron', 'lesion', 'desgarr', 'esguinc', 'calambre', 'hinchaz', 'inflam'];
+var NEGATIONS = ['sin', 'no', 'ni', 'ningun', 'ninguna', 'nada', 'nunca', 'tampoco'];
+
+function plainText(text) {
+  var lower = String(text).toLowerCase();
+  try {
+    return lower.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  } catch (error) {
+    return lower;
+  }
+}
+
+function startsWithAny(word, stems) {
+  for (var i = 0; i < stems.length; i += 1) {
+    if (word.indexOf(stems[i]) === 0) return true;
+  }
+  return false;
+}
+
+/** ¿La nota habla de dolor o molestias? Ignora «sin dolor», «no me duele» o «ninguna molestia». */
+function mentionsPain(text) {
+  if (typeof text !== 'string' || !text) return false;
+  var clauses = plainText(text).split(/[.,;:!?\n()]+/);
+  for (var i = 0; i < clauses.length; i += 1) {
+    var words = clauses[i].split(/\s+/).filter(Boolean);
+    for (var j = 0; j < words.length; j += 1) {
+      if (!startsWithAny(words[j], PAIN_STEMS)) continue;
+      var negated = false;
+      for (var k = Math.max(0, j - 3); k < j; k += 1) {
+        if (NEGATIONS.indexOf(words[k]) !== -1) negated = true;
+      }
+      if (!negated) return true;
+    }
+  }
+  return false;
+}
+
+/** Avisos prudentes tras el cierre: sugieren ajustar la próxima sesión, no diagnostican. */
+function closeAdvice(rpe, notes) {
+  var advice = [];
+  if (normalizeRpe(rpe) !== null && normalizeRpe(rpe) >= 9) {
+    advice.push({ kind: 'rpe', text: 'Has marcado un esfuerzo muy alto (' + normalizeRpe(rpe) + ' de 10). Si te sientes cargado, la próxima sesión puede ser más ligera: menos series o menos peso, y cuida el sueño y la comida.' });
+  }
+  if (mentionsPain(notes)) {
+    advice.push({ kind: 'pain', text: 'Tu nota menciona dolor o molestias. Desde aquí no se puede saber la causa: en la próxima sesión reduce la carga o salta el ejercicio implicado, y si el dolor persiste, aparece en reposo o empeora a las 24 h, consúltalo con un profesional sanitario.' });
+  }
+  return advice;
+}
+
+/* Cronómetro de descanso: se calcula siempre con marcas de tiempo, nunca contando ticks ------ */
+
+function restRemainingSeconds(endAt, now) {
+  return Math.max(0, Math.ceil((endAt - now) / 1000));
+}
+
+function formatClock(totalSeconds) {
+  var seconds = Math.max(0, Math.round(totalSeconds || 0));
+  var minutes = Math.floor(seconds / 60);
+  var rest = seconds % 60;
+  return minutes + ':' + (rest < 10 ? '0' : '') + rest;
+}
+
+/* Resumen, semanas y validación (API pública) ---------------------------------- */
+
+function summarizeEntry(entry) {
+  var result = { sets: 0, exercises: 0, volumeKg: 0 };
+  if (!isPlainObject(entry) || !isPlainObject(entry.exercises)) return result;
+  var ids = Object.keys(entry.exercises);
+  for (var i = 0; i < ids.length; i += 1) {
+    var log = entry.exercises[ids[i]];
+    if (!isPlainObject(log)) continue;
+    var count = logDoneCount(log);
+    if (count > 0) {
+      result.sets += count;
+      result.exercises += 1;
+    }
+    result.volumeKg += logVolume(ids[i], log);
+  }
+  return result;
+}
+
+/** Peso × repeticiones de las series con carga en kilos (la unidad y la carga salen de la variante registrada). */
+function logVolume(exerciseId, log) {
+  var base = lookupExercise(exerciseId);
+  var total = 0;
+  var keys = [BASE_VARIANT];
+  if (isPlainObject(log.variants)) keys = keys.concat(Object.keys(log.variants));
+  for (var i = 0; i < keys.length; i += 1) {
+    var sets = getVariantSets(log, keys[i]);
+    if (!sets.length) continue;
+    var effective = base ? (findVariant(base, keys[i]) ? asVariant(base, keys[i]) : null) : { weighted: true, unit: 'reps' };
+    if (!effective) continue;
+    total += exerciseVolume(effective, sets.filter(isPlainObject));
+  }
+  return total;
+}
+
+function isBenign(value, depth) {
+  if (value === null || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return isFinite(value);
+  if (typeof value === 'string') return value.length <= 2000;
+  if (depth > 4) return false;
+  var i;
+  if (Array.isArray(value)) {
+    if (value.length > 1000) return false;
+    for (i = 0; i < value.length; i += 1) {
+      if (!isBenign(value[i], depth + 1)) return false;
+    }
+    return true;
+  }
+  if (!isRecord(value)) return false;
+  var keys = Object.keys(value);
+  if (keys.length > 200) return false;
+  for (i = 0; i < keys.length; i += 1) {
+    if (FORBIDDEN_KEYS.indexOf(keys[i]) !== -1 || !isBenign(value[keys[i]], depth + 1)) return false;
+  }
+  return true;
+}
+
+/** Objeto simple (JSON): ni arrays, ni null, ni Date/Map/etc. (válido también entre ventanas distintas). */
+function isRecord(value) {
+  return Object.prototype.toString.call(value) === '[object Object]';
+}
+
+function hasForbiddenKey(object) {
+  var keys = Object.keys(object);
+  for (var i = 0; i < keys.length; i += 1) {
+    if (FORBIDDEN_KEYS.indexOf(keys[i]) !== -1) return true;
+  }
+  return false;
+}
+
+function isValidNumber(value) {
+  return value === undefined || value === null || (typeof value === 'number' && isFinite(value) && value >= 0);
+}
+
+function isValidSet(set) {
+  if (!isRecord(set) || hasForbiddenKey(set)) return false;
+  if (!isValidNumber(set.weight) || !isValidNumber(set.reps)) return false;
+  var keys = Object.keys(set);
+  for (var i = 0; i < keys.length; i += 1) {
+    if (keys[i] !== 'weight' && keys[i] !== 'reps' && !isBenign(set[keys[i]], 3)) return false;
+  }
+  return true;
+}
+
+function isValidSetList(sets) {
+  if (!Array.isArray(sets) || sets.length > MAX_SETS_PER_EXERCISE) return false;
+  for (var i = 0; i < sets.length; i += 1) {
+    if (!isValidSet(sets[i])) return false;
+  }
+  return true;
+}
+
+function isValidKey(value) {
+  return typeof value === 'string' && value.length > 0 && value.length <= KEY_MAX;
+}
+
+function isValidExerciseLog(log) {
+  if (!isRecord(log) || hasForbiddenKey(log)) return false;
+  if (log.sets !== undefined && !isValidSetList(log.sets)) return false;
+  if (log.variant !== undefined && !isValidKey(log.variant)) return false;
+  if (log.variants !== undefined) {
+    if (!isRecord(log.variants) || hasForbiddenKey(log.variants)) return false;
+    var keys = Object.keys(log.variants);
+    if (keys.length > 100) return false;
+    for (var i = 0; i < keys.length; i += 1) {
+      var entry = log.variants[keys[i]];
+      if (!isValidKey(keys[i]) || !isRecord(entry) || hasForbiddenKey(entry) || !isValidSetList(entry.sets)) return false;
+    }
+  }
+  var extra = Object.keys(log);
+  for (var j = 0; j < extra.length; j += 1) {
+    if (['sets', 'variant', 'variants'].indexOf(extra[j]) === -1 && !isBenign(log[extra[j]], 3)) return false;
+  }
+  return true;
+}
+
+function isValidDayEntry(entry) {
+  if (!isRecord(entry) || hasForbiddenKey(entry)) return false;
+  if (entry.day !== undefined && !isValidKey(entry.day)) return false;
+  if (entry.updatedAt !== undefined && (typeof entry.updatedAt !== 'string' || entry.updatedAt.length > 64)) return false;
+  if (entry.rpe !== undefined && entry.rpe !== null && !(typeof entry.rpe === 'number' && isFinite(entry.rpe) && entry.rpe >= 1 && entry.rpe <= 10)) return false;
+  if (entry.notes !== undefined && (typeof entry.notes !== 'string' || entry.notes.length > NOTES_MAX)) return false;
+  if (entry.exercises !== undefined) {
+    if (!isRecord(entry.exercises) || hasForbiddenKey(entry.exercises)) return false;
+    var ids = Object.keys(entry.exercises);
+    if (ids.length > 500) return false;
+    for (var i = 0; i < ids.length; i += 1) {
+      if (!isValidKey(ids[i]) || !isValidExerciseLog(entry.exercises[ids[i]])) return false;
+    }
+  }
+  var extra = Object.keys(entry);
+  for (var j = 0; j < extra.length; j += 1) {
+    if (['day', 'updatedAt', 'rpe', 'notes', 'exercises'].indexOf(extra[j]) === -1 && !isBenign(entry[extra[j]], 2)) return false;
+  }
+  return true;
+}
+
+function isValidSettings(settings) {
+  if (!isRecord(settings) || hasForbiddenKey(settings)) return false;
+  if (settings.phase !== undefined && PHASE_KEYS.indexOf(settings.phase) === -1) return false;
+  if (settings.restSound !== undefined && typeof settings.restSound !== 'boolean') return false;
+  var keys = Object.keys(settings);
+  for (var i = 0; i < keys.length; i += 1) {
+    if (keys[i] !== 'phase' && keys[i] !== 'restSound' && !isBenign(settings[keys[i]], 3)) return false;
+  }
+  return true;
+}
+
+function validateTraining(value) {
+  if (!isRecord(value) || hasForbiddenKey(value)) return false;
+  if (value.version !== undefined && !(typeof value.version === 'number' && isFinite(value.version))) return false;
+  if (value.settings !== undefined && !isValidSettings(value.settings)) return false;
+  if (value.logs !== undefined) {
+    if (!isRecord(value.logs) || hasForbiddenKey(value.logs)) return false;
+    var dates = Object.keys(value.logs);
+    if (dates.length > MAX_LOG_DATES) return false;
+    for (var i = 0; i < dates.length; i += 1) {
+      if (!parseISODate(dates[i]) || !isValidDayEntry(value.logs[dates[i]])) return false;
+    }
+  }
+  var extra = Object.keys(value);
+  for (var j = 0; j < extra.length; j += 1) {
+    if (['version', 'settings', 'logs'].indexOf(extra[j]) === -1 && !isBenign(value[extra[j]], 1)) return false;
+  }
+  return true;
+}
+
+/**
+ * ¿Tiene state.training una forma que este módulo pueda leer sin romperse?
+ * undefined y null se aceptan (todavía no hay datos). Rechaza no-objetos, claves
+ * peligrosas, series que no sean { weight, reps } numéricos finitos ≥ 0 (o null),
+ * `sets` que no sea un array, fechas inválidas, listas enormes y textos largos.
+ */
+export function isValidTrainingState(value) {
+  if (value === undefined || value === null) return true;
+  try {
+    return validateTraining(value);
+  } catch (error) {
+    return false;
+  }
+}
+
+/**
+ * Resumen semanal (semanas lunes–domingo, fechas locales). Devuelve `count` semanas,
+ * la más antigua primero, terminando en la semana de endDate:
+ * { weekStart, sets, exercises, sessions, volumeKg }.
+ */
+export function trainingWeeks(state, endDate, count) {
+  var total = Math.floor(Number(count));
+  if (!isFinite(total) || total < 1) total = total === 0 ? 1 : 8;
+  if (total > 260) total = 260;
+  var last = mondayOf(resolveDate(endDate));
+  var weeks = [];
+  var byStart = {};
+  var i;
+  for (i = total - 1; i >= 0; i -= 1) {
+    var start = addDays(last, -7 * i);
+    var week = { weekStart: start, sets: 0, exercises: 0, sessions: 0, volumeKg: 0 };
+    byStart[start] = week;
+    weeks.push(week);
+  }
+  try {
+    var training = trainingOf(state);
+    var dates = sortedLogDates(training);
+    for (i = 0; i < dates.length; i += 1) {
+      var target = byStart[mondayOf(dates[i])];
+      if (!target) continue;
+      var day = summarizeEntry(getDayLog(training, dates[i]));
+      if (day.sets <= 0) continue;
+      target.sets += day.sets;
+      target.exercises += day.exercises;
+      target.sessions += 1;
+      target.volumeKg += day.volumeKg;
+    }
+  } catch (error) {
+    // Datos corruptos: se devuelven las semanas vacías en lugar de romper el panel.
+  }
+  for (i = 0; i < weeks.length; i += 1) weeks[i].volumeKg = roundTo(weeks[i].volumeKg, 2);
+  return weeks;
+}
+
+/** Los `limit` récords personales más recientes (por ejercicio, variante y tipo). */
+export function personalRecords(state, limit) {
+  var max = Math.floor(Number(limit));
+  if (!isFinite(max)) max = 5;
+  if (max < 1) return [];
+  try {
+    var training = trainingOf(state);
+    if (!training) return [];
+    return computeRecords(training).slice(0, max);
+  } catch (error) {
+    return [];
+  }
+}
+
+/* Biblioteca de ejercicios --------------------------------------------------------
+ * Cada entrada define el ejercicio principal y sus sustitutos (`subs`). Los ids de
+ * ejercicio y de sustituto se guardan en el registro: no deben cambiarse una vez publicados.
+ *   noRecord  sin récords personales (calentamiento, movilidad, recuperación)
+ *   legacy    ya no aparece en ninguna sesión; se conserva para leer registros antiguos
+ * Los ejercicios con `ref` en un sustituto reutilizan la ficha de otra entrada (técnica,
+ * motivo, unidad y rango), de modo que ofrecer más opciones no alarga ninguna sesión.
+ */
 var BASE = {
   sentadilla: {
     name: 'Sentadilla trasera',
     target: 'Cuádriceps · glúteo · tronco',
-    why: 'Patrón bilateral de fuerza: más capacidad para sprint, salto y duelos, con una carga controlada. Entrena extensión de rodilla y cadera de forma conjunta, sin gestos que no aparecen en el campo.',
+    why: 'Patrón bilateral de fuerza que entrena a la vez la extensión de rodilla y de cadera, la base de saltar, acelerar y aguantar un duelo. Permite subir la carga con precisión.',
     cues: ['Pies a la anchura de los hombros y puntas ligeramente hacia fuera.', 'Inhala, bloquea el tronco y baja con las rodillas alineadas con los pies.', 'Empuja el suelo para subir; evita que la cadera se adelante.'],
-    subs: [sub('goblet', 'Sentadilla goblet', 'menos carga axial y más fácil de controlar.', { min: 8, max: 10 }), sub('prensa', 'Prensa de piernas', 'si la espalda o la técnica limitan.', { min: 8, max: 10 }), sub('bulgara', 'Sentadilla búlgara', 'más unilateral y con menos carga total.', { sided: true, min: 6, max: 8 })],
+    subs: [
+      sub('goblet', 'Sentadilla goblet', 'menos carga axial y más fácil de controlar.', { min: 8, max: 10 }),
+      sub('prensa', 'Prensa de piernas', 'si la espalda o la técnica limitan.', { min: 8, max: 10 }),
+      sub('bulgara', 'Sentadilla búlgara', 'más unilateral y con menos carga total.', { sided: true, min: 6, max: 8 }),
+      sub('frontal', 'Sentadilla frontal', 'más cuádriceps y tronco más vertical; exige buena movilidad de muñeca y hombro.', { ref: 'sentadilla-frontal' })
+    ],
     basis: 'ACSM 2009 · progresión de fuerza'
   },
   rdl: {
     name: 'Peso muerto rumano',
     target: 'Isquios · glúteo · bisagra de cadera',
-    why: 'Trabaja la bisagra de cadera y la fase excéntrica de los isquios, clave para frenar un sprint y cambiar de dirección. Complementa el trabajo del curl nórdico.',
+    why: 'Trabaja la bisagra de cadera y la fase excéntrica de los isquios, que frenan la pierna al final de cada zancada de sprint. Complementa el curl nórdico.',
     cues: ['Rodillas semiflexionadas y fijas; lleva la cadera hacia atrás.', 'Mantén la barra cerca de las piernas y la espalda neutra.', 'Baja hasta notar tensión en isquios, sin redondear la espalda.'],
-    subs: [sub('empuje-cadera', 'Empuje de cadera', 'si la bisagra te cuesta o buscas menos demanda lumbar.', { min: 8, max: 10 }), sub('curl-femoral', 'Curl femoral', 'para trabajar isquios con rodilla.', { min: 8, max: 12 }), sub('rdl-una-pierna', 'Peso muerto a una pierna', 'más equilibrio y control unilateral.', { sided: true })],
-    basis: 'ACSM 2009 · prevención de isquios'
+    subs: [
+      sub('empuje-cadera', 'Empuje de cadera', 'si la bisagra te cuesta o buscas menos demanda lumbar.', { min: 8, max: 10 }),
+      sub('curl-femoral', 'Curl femoral', 'para trabajar los isquios flexionando la rodilla.', { min: 8, max: 12 }),
+      sub('rdl-una-pierna', 'Peso muerto a una pierna', 'más equilibrio y control unilateral.', { sided: true }),
+      sub('sumo', 'Peso muerto sumo', 'piernas abiertas: recorrido más corto y más trabajo de aductores y glúteo.', { ref: 'peso-muerto-sumo' })
+    ],
+    basis: 'ACSM 2009 · progresión de fuerza'
   },
   bench: {
     name: 'Press banca',
     target: 'Pecho · tríceps · hombro',
     why: 'Fuerza de empuje para proteger el balón, sostener duelos y mantener un hombro fuerte. Controla la bajada y usa un rango sin dolor.',
     cues: ['Escápulas retraídas y pies firmes en el suelo.', 'Baja la barra al esternón con los codos a unos 45 grados.', 'Empuja sin rebotar; muñecas alineadas con los antebrazos.'],
-    subs: [sub('flexiones', 'Flexiones', 'sin material y con la dificultad fácil de regular.', { weighted: false, min: 8, max: 12 }), sub('landmine', 'Press landmine', 'trayectoria más amable para el hombro.'), sub('mancuernas', 'Press con mancuernas', 'más rango y control bilateral.')],
-    basis: 'ACSM 2009'
+    subs: [
+      sub('flexiones', 'Flexiones', 'sin material y con la dificultad fácil de regular.', { weighted: false, min: 8, max: 12 }),
+      sub('landmine', 'Press landmine', 'trayectoria más amable para el hombro.'),
+      sub('mancuernas', 'Press con mancuernas', 'más rango y control bilateral.'),
+      sub('militar', 'Press militar', 'empuje vertical en lugar de horizontal; usa un rango sin dolor.', { ref: 'press-militar' })
+    ],
+    basis: 'ACSM 2009 · progresión de fuerza'
   },
   row: {
     name: 'Remo con mancuerna',
     target: 'Dorsal · romboides · bíceps',
     why: 'Equilibra el volumen de empuje, mejora la estabilidad escapular y ayuda a proteger el balón en los duelos. Un dorsal fuerte también sostiene la postura al correr.',
     cues: ['Tira con el codo hacia la cadera, no con la mano.', 'Evita encoger el hombro; mantén el cuello largo.', 'Controla dos segundos la vuelta.'],
-    subs: [sub('dominadas-asistidas', 'Dominadas asistidas', 'si tienes acceso a banda o máquina. Se anotan las repeticiones, no la asistencia.', { weighted: false, min: 5, max: 8 }), sub('remo-invertido', 'Remo invertido', 'con el peso corporal y una barra baja.', { weighted: false, min: 8, max: 12 }), sub('remo-polea', 'Remo en polea', 'más estable si la espalda se cansa.')],
-    basis: 'ACSM 2009'
+    subs: [
+      sub('dominadas-asistidas', 'Dominadas asistidas', 'si tienes acceso a banda o máquina. Se anotan las repeticiones, no la asistencia.', { weighted: false, min: 5, max: 8 }),
+      sub('remo-invertido', 'Remo invertido', 'con el peso corporal y una barra baja.', { weighted: false, min: 8, max: 12 }),
+      sub('remo-polea', 'Remo en polea', 'más estable si la espalda se cansa.'),
+      sub('barra', 'Remo con barra', 'bilateral y con más carga; exige mantener la espalda neutra.', { ref: 'remo-barra' })
+    ],
+    basis: 'ACSM 2009 · progresión de fuerza'
   },
   bulgara: {
     name: 'Sentadilla búlgara',
     target: 'Cuádriceps · glúteo · estabilidad',
     why: 'Fuerza unilateral con demandas de equilibrio y control de rodilla. Útil para cambios de dirección y para reducir diferencias entre piernas.',
-    cues: ['Pie delantero firme; talón trasero elevado y apoyado.', 'Baja vertical y deja que la rodilla delantera siga la punta del pie.', 'Tronco estable; no busques profundidad a costa de la rodilla.'],
-    subs: [sub('subida-cajon', 'Subida al cajón', 'más sencilla de controlar.'), sub('split', 'Sentadilla split', 'menos equilibrio y buena progresión.'), sub('zancada-inversa', 'Zancada inversa', 'si la rodilla protesta en la búlgara.')],
-    basis: 'ACSM 2009 · trabajo unilateral',
+    cues: ['Pie delantero firme; empeine trasero apoyado en un banco.', 'Baja vertical y deja que la rodilla delantera siga la punta del pie.', 'Tronco estable; no busques profundidad a costa de la rodilla.'],
+    subs: [
+      sub('subida-cajon', 'Subida al cajón', 'más sencilla de controlar.'),
+      sub('split', 'Sentadilla split', 'menos equilibrio y buena progresión.'),
+      sub('zancada-inversa', 'Zancada inversa', 'si la rodilla protesta en la búlgara.'),
+      sub('caminando', 'Zancada caminando', 'encadena pasos y exige control en cada apoyo; necesita espacio libre.', { ref: 'zancada-caminando' })
+    ],
+    basis: 'ACSM 2009 · progresión de fuerza',
     sided: true
   },
   nordic: {
     name: 'Curl nórdico',
     target: 'Isquios · fase excéntrica',
-    why: 'El curl nórdico es una de las intervenciones con mejor evidencia para reducir lesiones de isquios en fútbol: entrena la fase excéntrica usando el cuerpo como carga.',
+    why: 'Entrena la fase excéntrica de los isquios usando el cuerpo como carga. Los programas de prevención que lo incluyen se asociaron a menos lesiones de isquios en una revisión de varios deportes (van Dyk, 2019).',
     cues: ['Rodillas en el suelo, cadera extendida y tronco en línea.', 'Baja lo más despacio posible; frena con los isquios, no con la espalda.', 'Usa las manos o una banda para controlar la bajada si hace falta.'],
-    subs: [sub('curl-excentrico', 'Curl femoral excéntrico', 'en máquina, con bajada de 3 segundos.', { weighted: true, min: 6, max: 8 }), sub('curl-deslizante', 'Curl deslizante', 'con toalla o disco, más fácil de regular.', { min: 8, max: 10 }), sub('nordic-isometrico', 'Isométrico nórdico', 'si hoy buscas activar sin daño muscular. Se anota en segundos.', { unit: 'seg', min: 20, max: 30 })],
-    basis: 'van Dyk et al., 2019',
+    subs: [
+      sub('curl-excentrico', 'Curl femoral excéntrico', 'en máquina, con bajada de 3 segundos.', { weighted: true, min: 6, max: 8 }),
+      sub('curl-deslizante', 'Curl deslizante', 'con toalla o disco, más fácil de regular.', { min: 8, max: 10 }),
+      sub('nordic-isometrico', 'Isométrico nórdico', 'sin bajada completa, con menos agujetas. Se anota en segundos.', { unit: 'seg', min: 20, max: 30 })
+    ],
+    basis: 'van Dyk et al., 2019 · programas que incluyen el nórdico',
     weighted: false
   },
   gemelo: {
     name: 'Elevación de gemelos',
     target: 'Gemelos · tendón de Aquiles',
-    why: 'Gemelos y sóleo absorben y devuelven energía en cada zancada. Fortalecerlos da margen al tendón de Aquiles y mejora la capacidad de sprint.',
+    why: 'Gemelos y sóleo absorben y devuelven energía en cada zancada. Tenerlos fuertes ayuda al tendón de Aquiles a tolerar la carga de la temporada.',
     cues: ['Sube lo máximo posible sin rebotar.', 'Baja lento hasta el estiramiento y controla dos o tres segundos.', 'Rodilla recta para el gemelo; sentado y con la rodilla doblada para el sóleo.'],
-    subs: [sub('soleo', 'Sóleo sentado', 'para la porción profunda del tríceps sural.', { min: 12, max: 15 }), sub('gemelo-prensa', 'Gemelo en prensa', 'si necesitas más estabilidad.'), sub('gemelo-una-pierna', 'Gemelo a una pierna', 'para corregir diferencias.', { sided: true })],
-    basis: 'Carga progresiva del tendón'
+    subs: [
+      sub('soleo', 'Sóleo sentado', 'para la porción profunda del tríceps sural.', { min: 12, max: 15 }),
+      sub('gemelo-prensa', 'Gemelo en prensa', 'si necesitas más estabilidad.'),
+      sub('gemelo-una-pierna', 'Gemelo a una pierna', 'para corregir diferencias.', { sided: true })
+    ],
+    basis: 'Práctica habitual de preparación física'
   },
   pallof: {
     name: 'Press Pallof',
     target: 'Core · anti-rotación',
-    why: 'Resistir la rotación entrena al tronco para transferir fuerza entre cadera y hombros sin perder posición en duelos y cambios de dirección.',
-    cues: ['Pies firmes, cadera y hombros de frente.', 'Empuja la banda o polea hacia delante y resiste el giro.', 'Respira; no aguantes el aire durante toda la serie.'],
-    subs: [sub('pallof-polea', 'Pallof en polea', 'más fácil de dosificar que con banda.'), sub('rotacion-banda', 'Rotación controlada con banda', 'si no tienes polea. Sin peso anotado.', { weighted: false }), sub('plancha-lateral', 'Plancha lateral', 'otra forma de resistir el giro. Se anota en segundos.', { unit: 'seg', weighted: false, min: 25, max: 35 })],
-    basis: 'Estabilidad del tronco · uso habitual',
+    why: 'Resistir la rotación entrena al tronco para transferir fuerza entre cadera y hombros sin perder la posición en duelos y cambios de dirección.',
+    cues: ['Pies firmes, cadera y hombros de frente.', 'Empuja la banda o la polea hacia delante y resiste el giro.', 'Respira; no aguantes el aire durante toda la serie.'],
+    subs: [
+      sub('pallof-polea', 'Pallof en polea', 'más fácil de dosificar que con banda.'),
+      sub('rotacion-banda', 'Rotación controlada con banda', 'si no tienes polea. Sin peso anotado.', { weighted: false }),
+      sub('plancha-lateral', 'Plancha lateral', 'otra forma de resistir el giro. Se anota en segundos.', { unit: 'seg', weighted: false, min: 25, max: 35 }),
+      sub('lenador', 'Leñador en polea', 'añade rotación cuando el Pallof ya es fácil; controla el giro.', { ref: 'lenador-polea' })
+    ],
+    basis: 'Práctica habitual de preparación física',
     sided: true
   },
   'dead-bug': {
     name: 'Dead bug',
     target: 'Core anterior · control lumbo-pélvico',
-    why: 'Enseña a mantener la columna estable mientras mueves brazos y piernas, una base para correr y cambiar de dirección sin perder posición.',
+    why: 'Enseña a mantener la columna estable mientras mueves brazos y piernas, una base para correr y cambiar de dirección sin perder la posición.',
     cues: ['Espalda baja pegada al suelo y costillas abajo.', 'Mueve brazo y pierna contrarios despacio.', 'Si la espalda se arquea, reduce el recorrido.'],
-    subs: [sub('dead-bug-talon', 'Dead bug con talón apoyado', 'versión más sencilla.'), sub('plancha-frontal', 'Plancha frontal', 'si prefieres un isométrico. Se anota en segundos.', { unit: 'seg', sided: false, min: 25, max: 35 }), sub('bird-dog', 'Bird dog', 'para coordinar extensión de cadera.', { min: 8, max: 8 })],
-    basis: 'Control motor · uso habitual',
+    subs: [
+      sub('dead-bug-talon', 'Dead bug con talón apoyado', 'versión más sencilla.'),
+      sub('plancha-frontal', 'Plancha frontal', 'si prefieres un isométrico. Se anota en segundos.', { unit: 'seg', sided: false, min: 25, max: 35 }),
+      sub('bird-dog', 'Bird dog', 'para coordinar extensión de cadera.', { min: 8, max: 8 })
+    ],
+    basis: 'Práctica habitual de preparación física',
     weighted: false,
     sided: true
   },
   copenhagen: {
     name: 'Copenhagen',
     target: 'Aductores · cadera',
-    why: 'El Copenhagen fortalece los aductores de forma específica. En fútbol se asoció a menos problemas de ingle cuando se integra de forma progresiva.',
-    cues: ['Cuerpo en línea y cadera elevada.', 'Activa el aductor de la pierna de apoyo y no dejes caer la cadera.', 'Si eres nuevo, empieza con la rodilla apoyada y la palanca corta.'],
-    subs: [sub('copenhagen-corto', 'Copenhagen corto', 'rodilla apoyada, menos palanca.'), sub('aduccion-banda', 'Aducción con banda', 'más sencilla de regular.', { min: 10, max: 12 }), sub('aductores-maquina', 'Aductores en máquina', 'si necesitas una opción estable. Se anota el peso de la máquina.', { weighted: true, sided: false, min: 8, max: 12 })],
-    basis: 'Harøy et al., 2019',
+    why: 'Fortalece los aductores de forma específica. Un programa basado en el Copenhagen se asoció a menos problemas de ingle en equipos masculinos semiprofesionales (Harøy, 2019). Es exigente: se introduce de forma progresiva.',
+    cues: ['Cuerpo en línea y cadera elevada, con la pierna de arriba apoyada en el banco.', 'Empuja la pierna de arriba contra el banco para subir la cadera y no la dejes caer.', 'Si eres nuevo, empieza con la rodilla apoyada y la palanca corta.'],
+    subs: [
+      sub('copenhagen-corto', 'Copenhagen corto', 'rodilla apoyada, menos palanca.'),
+      sub('aduccion-banda', 'Aducción con banda', 'más sencilla de regular.', { min: 10, max: 12 }),
+      sub('aductores-maquina', 'Aductores en máquina', 'si necesitas una opción estable. Se anota el peso de la máquina.', { weighted: true, sided: false, min: 8, max: 12 })
+    ],
+    basis: 'Harøy et al., 2019 · programa de aductores basado en el Copenhagen',
     weighted: false,
     sided: true
   },
@@ -917,8 +1741,12 @@ var BASE = {
     target: 'Oblicuos · glúteo medio',
     why: 'Trabaja la estabilidad lateral del tronco y la cadera. Útil para aguantar empujones y mantener la pelvis estable al correr.',
     cues: ['Codo bajo el hombro y cuerpo en línea.', 'Aprieta glúteo y eleva la cadera.', 'Si te duele el hombro, apoya la mano o reduce el tiempo.'],
-    subs: [sub('plancha-lateral-rodilla', 'Plancha lateral con rodilla apoyada', 'menos palanca.'), sub('granjero', 'Paseo del granjero', 'carga lateral con más transferencia. Se anota en metros y con peso.', { unit: 'm', weighted: true, sided: false, min: 20, max: 30 }), sub('pallof', 'Pallof', 'anti-rotación de pie. Se anota en repeticiones.', { unit: 'reps', min: 10, max: 10 })],
-    basis: 'Estabilidad lateral · uso habitual',
+    subs: [
+      sub('plancha-lateral-rodilla', 'Plancha lateral con rodilla apoyada', 'menos palanca.'),
+      sub('granjero', 'Paseo del granjero', 'carga lateral con más transferencia. Se anota en metros y con peso.', { unit: 'm', weighted: true, sided: false, min: 20, max: 30 }),
+      sub('pallof', 'Pallof', 'anti-rotación de pie. Se anota en repeticiones.', { unit: 'reps', min: 10, max: 10 })
+    ],
+    basis: 'Práctica habitual de preparación física',
     weighted: false,
     unit: 'seg',
     sided: true
@@ -926,47 +1754,69 @@ var BASE = {
   'bird-dog': {
     name: 'Bird dog',
     target: 'Core · extensión de cadera',
-    why: 'Coordina tronco y cadera con control. Buen complemento de bajo coste para la estabilidad lumbar y la extensión de cadera.',
-    cues: ['Manos bajo hombros y rodillas bajo cadera.', 'Extiende brazo y pierna contrarios sin girar la pelvis.', 'Pausa dos segundos arriba y vuelve lento.'],
-    subs: [sub('dead-bug', 'Dead bug', 'si te cuesta mantener la pelvis estable.', { min: 8, max: 10 }), sub('plancha-hombro', 'Plancha con toque de hombro', 'más anti-rotación.', { sided: false, min: 10, max: 12 }), sub('extension-cuadrupedia', 'Extensión de cadera en cuadrupedia', 'solo pierna, más sencilla.', { min: 10, max: 12 })],
-    basis: 'Control motor · uso habitual',
+    why: 'Coordina tronco y cadera con control. Complemento sencillo para la estabilidad lumbar y la extensión de cadera.',
+    cues: ['Manos bajo los hombros y rodillas bajo la cadera.', 'Extiende brazo y pierna contrarios sin girar la pelvis.', 'Pausa dos segundos arriba y vuelve lento.'],
+    subs: [
+      sub('dead-bug', 'Dead bug', 'si te cuesta mantener la pelvis estable.', { min: 8, max: 10 }),
+      sub('plancha-hombro', 'Plancha con toque de hombro', 'más anti-rotación.', { sided: false, min: 10, max: 12 }),
+      sub('extension-cuadrupedia', 'Extensión de cadera en cuadrupedia', 'solo pierna, más sencilla.', { min: 10, max: 12 })
+    ],
+    basis: 'Práctica habitual de preparación física',
     weighted: false,
     sided: true
   },
   farmer: {
     name: 'Paseo del granjero',
     target: 'Agarre · core · cadera',
-    why: 'Cargar peso a un lado exige resistencia lateral y agarre. Transfiere a los duelos y a mantener el tronco firme mientras te mueves.',
+    why: 'Caminar con carga exige agarre y estabilidad del tronco, y con una sola mano añade resistencia lateral. Transfiere a los duelos y a mantener el tronco firme mientras te mueves.',
     cues: ['Hombros atrás, costillas abajo y pasos cortos.', 'No te inclines hacia la carga.', 'Si falla el agarre antes que el core, baja el peso o usa muñequeras.'],
-    subs: [sub('maleta', 'Maleta a una mano', 'misma idea con menos distancia.', { sided: true, min: 10, max: 20 }), sub('granjero-mancuernas', 'Paseo con dos mancuernas', 'si el agarre es el límite.'), sub('plancha-lateral', 'Plancha lateral', 'sin desplazamiento. Se anota en segundos y sin peso.', { unit: 'seg', weighted: false, sided: true, min: 25, max: 35 })],
-    basis: 'Fuerza de agarre y core · uso habitual',
+    subs: [
+      sub('maleta', 'Maleta a una mano', 'misma idea con menos distancia.', { sided: true, min: 10, max: 20 }),
+      sub('granjero-mancuernas', 'Paseo con dos mancuernas', 'si el agarre es el límite.'),
+      sub('plancha-lateral', 'Plancha lateral', 'sin desplazamiento. Se anota en segundos y sin peso.', { unit: 'seg', weighted: false, sided: true, min: 25, max: 35 })
+    ],
+    basis: 'Práctica habitual de preparación física',
     unit: 'm'
   },
   hollow: {
     name: 'Hollow hold',
     target: 'Recto abdominal · anti-extensión',
-    why: 'Mantener la columna estable con el tronco en tensión mejora la rigidez del core para sprint y saltos.',
+    why: 'Mantener la columna estable con el tronco en tensión trabaja la rigidez del core que se usa al correr y saltar.',
     cues: ['Espalda baja pegada al suelo.', 'Brazos y piernas extendidos según tu control.', 'Si aparece dolor lumbar, dobla las rodillas o reduce el tiempo.'],
-    subs: [sub('hollow-rodillas', 'Hollow con rodillas dobladas', 'menos palanca.'), sub('plancha-frontal', 'Plancha frontal', 'isométrico más fácil de dosificar.'), sub('dead-bug', 'Dead bug', 'control dinámico sin tanta tensión. Se anota en repeticiones.', { unit: 'reps', sided: true, min: 8, max: 10 })],
-    basis: 'Práctica de core · uso habitual',
+    subs: [
+      sub('hollow-rodillas', 'Hollow con rodillas dobladas', 'menos palanca.'),
+      sub('plancha-frontal', 'Plancha frontal', 'isométrico más fácil de dosificar.'),
+      sub('dead-bug', 'Dead bug', 'control dinámico sin tanta tensión. Se anota en repeticiones.', { unit: 'reps', sided: true, min: 8, max: 10 }),
+      sub('rueda', 'Rueda abdominal', 'avanzado: solo si dominas la plancha y la lumbar no molesta.', { ref: 'rueda-abdominal' })
+    ],
+    basis: 'Práctica habitual de preparación física',
     weighted: false,
     unit: 'seg'
   },
   'hip-thrust': {
     name: 'Empuje de cadera',
     target: 'Glúteo · extensión de cadera',
-    why: 'Aporta fuerza de extensión de cadera con poca carga en la columna. Útil para sprint y para equilibrar el trabajo de isquios.',
+    why: 'Aporta fuerza de extensión de cadera con poca carga en la columna. Útil para el sprint y para equilibrar el trabajo de isquios.',
     cues: ['Escápulas apoyadas en el banco y barbilla hacia el pecho.', 'Empuja con los talones y aprieta el glúteo arriba.', 'No arquees la espalda al bloquear.'],
-    subs: [sub('puente-gluteo', 'Puente de glúteo', 'sin banco y con menos carga.', { weighted: false, min: 12, max: 15 }), sub('empuje-una-pierna', 'Empuje a una pierna', 'más unilateral.', { sided: true }), sub('rdl', 'Peso muerto rumano', 'si prefieres bisagra de pie.')],
-    basis: 'ACSM 2009 · extensión de cadera'
+    subs: [
+      sub('puente-gluteo', 'Puente de glúteo', 'sin banco y con menos carga.', { weighted: false, min: 12, max: 15 }),
+      sub('empuje-una-pierna', 'Empuje a una pierna', 'más unilateral.', { sided: true }),
+      sub('rdl', 'Peso muerto rumano', 'si prefieres bisagra de pie.'),
+      sub('swing', 'Swing con kettlebell', 'potencia de cadera con carga moderada; la técnica va primero.', { ref: 'swing-kettlebell' })
+    ],
+    basis: 'ACSM 2009 · progresión de fuerza'
   },
   'sl-rdl': {
     name: 'Peso muerto a una pierna',
     target: 'Isquios · glúteo · equilibrio',
     why: 'Versión unilateral de la bisagra: entrena isquios y control de cadera sobre una sola pierna, muy cerca del gesto de carrera.',
     cues: ['Pie de apoyo firme y rodilla blanda.', 'Cadera atrás, tronco largo y pierna libre acompañando.', 'Mantén la pelvis nivelada; no abras la cadera.'],
-    subs: [sub('rdl-bilateral', 'Peso muerto rumano bilateral', 'si el equilibrio limita.', { sided: false, min: 8, max: 10 }), sub('curl-una-pierna', 'Curl femoral a una pierna', 'con apoyo.', { min: 8, max: 10 }), sub('bird-dog-peso', 'Bird dog con peso', 'más control y menos carga.', { min: 8, max: 10 })],
-    basis: 'ACSM 2009 · unilateralidad',
+    subs: [
+      sub('rdl-bilateral', 'Peso muerto rumano bilateral', 'si el equilibrio limita.', { sided: false, min: 8, max: 10 }),
+      sub('curl-una-pierna', 'Curl femoral a una pierna', 'con apoyo.', { min: 8, max: 10 }),
+      sub('bird-dog-peso', 'Bird dog con peso', 'más control y menos carga.', { min: 8, max: 10 })
+    ],
+    basis: 'ACSM 2009 · progresión de fuerza',
     sided: true
   },
   'calf-iso': {
@@ -974,160 +1824,384 @@ var BASE = {
     target: 'Gemelo · tendón de Aquiles',
     why: 'Isométrico de bajo coste para activar el tríceps sural sin generar fatiga. Útil antes de entrenar o competir.',
     cues: ['Sube a la punta de los pies y mantén.', 'Alinea tobillo, rodilla y cadera.', 'Respira; no aguantes la respiración.'],
-    subs: [sub('iso-prensa', 'Isométrico en prensa', 'con tobillo estable.', { weighted: true }), sub('talones-lentos', 'Elevación lenta de talones', 'si prefieres movimiento. Se anota en repeticiones.', { unit: 'reps', min: 10, max: 12 })],
-    basis: 'Activación del tendón · uso habitual',
+    subs: [
+      sub('iso-prensa', 'Isométrico en prensa', 'con tobillo estable.', { weighted: true }),
+      sub('talones-lentos', 'Elevación lenta de talones', 'si prefieres movimiento. Se anota en repeticiones.', { unit: 'reps', min: 10, max: 12 })
+    ],
+    basis: 'Práctica habitual de calentamiento',
     weighted: false,
-    unit: 'seg'
+    unit: 'seg',
+    noRecord: true
   },
   'nordic-iso': {
     name: 'Isométrico nórdico',
     target: 'Isquios · activación',
-    why: 'Activa isquios con poco daño muscular, útil en días de partido o como parte de la activación.',
+    why: 'Activa isquios con poco daño muscular. Ya no forma parte de ninguna sesión (la activación usa el isométrico de isquios); se conserva para leer registros antiguos.',
     cues: ['Rodillas apoyadas y tronco inclinado.', 'Aprieta isquios y mantén la cadera extendida.', 'Baja la intensidad si aparece calambre.'],
-    subs: [sub('puente-iso', 'Puente isométrico a una pierna', 'más fácil de regular.', { sided: true }), sub('curl-iso-maquina', 'Curl isométrico en máquina', 'con carga estable.', { weighted: true })],
-    basis: 'Activación de isquios · uso habitual',
+    subs: [
+      sub('puente-iso', 'Puente isométrico a una pierna', 'más fácil de regular.', { sided: true }),
+      sub('curl-iso-maquina', 'Curl isométrico en máquina', 'con carga estable.', { weighted: true })
+    ],
+    basis: 'Práctica habitual de calentamiento',
     weighted: false,
-    unit: 'seg'
+    unit: 'seg',
+    legacy: true,
+    noRecord: true
   },
   'band-walk': {
     name: 'Paseo lateral con banda',
     target: 'Glúteo medio · cadera',
-    why: 'Activa el glúteo medio y prepara la cadera para cambios de dirección y estabilidad de rodilla.',
+    why: 'Activa el glúteo medio y prepara la cadera para los cambios de dirección y la estabilidad de rodilla.',
     cues: ['Banda por encima de las rodillas o en los tobillos.', 'Pasos laterales sin arrastrar; rodillas alineadas.', 'Tronco alto y abdomen suave activo.'],
-    subs: [sub('monster-walk', 'Monster walk', 'si la banda se sube a los muslos.', { sided: false }), sub('abduccion-polea', 'Abducción en polea', 'más carga controlada. Se anota en repeticiones.', { unit: 'reps', weighted: true, min: 10, max: 12 }), sub('puente-banda', 'Puente con banda', 'sin desplazamiento. Se anota en repeticiones.', { unit: 'reps', sided: false, min: 10, max: 15 })],
-    basis: 'Activación de cadera · uso habitual',
+    subs: [
+      sub('monster-walk', 'Monster walk', 'si la banda se sube a los muslos.', { sided: false }),
+      sub('abduccion-polea', 'Abducción en polea', 'más carga controlada. Se anota en repeticiones.', { unit: 'reps', weighted: true, min: 10, max: 12 }),
+      sub('puente-banda', 'Puente con banda', 'sin desplazamiento. Se anota en repeticiones.', { unit: 'reps', sided: false, min: 10, max: 15 })
+    ],
+    basis: 'Práctica habitual de calentamiento',
     weighted: false,
     unit: 'pasos',
-    sided: true
+    sided: true,
+    noRecord: true
   },
   'glute-bridge': {
     name: 'Puente de glúteo',
     target: 'Glúteo · core',
     why: 'Activa glúteo y extensión de cadera con baja demanda. Ideal como preparación o trabajo de mantenimiento.',
-    cues: ['Talones cerca del glúteo.', 'Empuja el suelo y aprieta glúteo arriba.', 'Costillas abajo; no arquees la lumbar.'],
-    subs: [sub('empuje-cadera', 'Empuje de cadera', 'si tienes banco y quieres más carga.', { weighted: true, min: 8, max: 10 }), sub('puente-una-pierna', 'Puente a una pierna', 'más unilateral.', { sided: true, min: 8, max: 10 }), sub('bird-dog', 'Bird dog', 'control de cadera sin carga.', { sided: true, min: 8, max: 8 })],
-    basis: 'Activación de glúteo · uso habitual',
-    weighted: false
+    cues: ['Talones cerca del glúteo.', 'Empuja el suelo y aprieta el glúteo arriba.', 'Costillas abajo; no arquees la lumbar.'],
+    subs: [
+      sub('empuje-cadera', 'Empuje de cadera', 'si tienes banco y quieres más carga.', { weighted: true, min: 8, max: 10 }),
+      sub('puente-una-pierna', 'Puente a una pierna', 'más unilateral.', { sided: true, min: 8, max: 10 }),
+      sub('bird-dog', 'Bird dog', 'control de cadera sin carga.', { sided: true, min: 8, max: 8 })
+    ],
+    basis: 'Práctica habitual de calentamiento',
+    weighted: false,
+    noRecord: true
   },
   'leg-swing': {
     name: 'Balanceo de pierna',
     target: 'Cadera · movilidad dinámica',
     why: 'Prepara la cadera para el rango de sprint sin estiramientos estáticos largos antes de competir.',
     cues: ['Apóyate y mantén el tronco estable.', 'Balanceo controlado y sin dolor.', 'Aumenta el rango poco a poco.'],
-    subs: [sub('balanceo-frontal', 'Balanceo frontal', 'otro plano de cadera.'), sub('circulos-cadera', 'Círculos de cadera', 'movilidad más global.'), sub('movilidad-9090', 'Movilidad 90/90', 'con más control.', { min: 6, max: 8 })],
-    basis: 'Preparación neuromuscular · uso habitual',
+    subs: [
+      sub('balanceo-frontal', 'Balanceo frontal', 'otro plano de cadera.'),
+      sub('circulos-cadera', 'Círculos de cadera', 'movilidad más global.'),
+      sub('movilidad-9090', 'Movilidad 90/90', 'con más control.', { min: 6, max: 8 })
+    ],
+    basis: 'Práctica habitual de calentamiento',
     weighted: false,
-    sided: true
+    sided: true,
+    noRecord: true
   },
   'a-skip': {
     name: 'A-skip',
     target: 'Coordinación · cadera · tobillo',
     why: 'Ejercicio de carrera que activa tobillo, rodilla y cadera y prepara el patrón de sprint.',
-    cues: ['Rodilla arriba y pie activo.', 'Apoya el pie justo debajo de la cadera.', 'Ritmo rápido y ligero; no busques zancada larga.'],
-    subs: [sub('skipping', 'Skipping', 'más fácil y con menos coordinación.'), sub('talones-gluteo', 'Talones al glúteo', 'para activar isquios en carrera.'), sub('marcha-rapida', 'Marcha rápida', 'si todavía no controlas el patrón.')],
-    basis: 'Preparación neuromuscular · uso habitual',
+    cues: ['Rodilla arriba y pie activo.', 'Apoya el pie justo debajo de la cadera.', 'Ritmo rápido y ligero; no busques una zancada larga.'],
+    subs: [
+      sub('skipping', 'Skipping', 'más fácil y con menos coordinación.'),
+      sub('talones-gluteo', 'Talones al glúteo', 'para activar isquios en carrera.'),
+      sub('marcha-rapida', 'Marcha rápida', 'si todavía no controlas el patrón.')
+    ],
+    basis: 'Práctica habitual de calentamiento',
     weighted: false,
-    unit: 'm'
+    unit: 'm',
+    noRecord: true
   },
   pogo: {
     name: 'Pogo',
     target: 'Tobillo · reactividad',
     why: 'Saltos pequeños y rígidos que preparan el tendón de Aquiles y la reactividad del tobillo.',
     cues: ['Rodillas casi rectas y rebote en el antepié.', 'Contactos rápidos y silenciosos.', 'Baja la altura si notas molestia.'],
-    subs: [sub('saltos-sitio', 'Saltos en el sitio', 'con más flexión de rodilla.'), sub('skipping-bajo', 'Skipping bajo', 'sin impacto.'), sub('talones-rapidos', 'Elevación rápida de talones', 'sin saltar.')],
-    basis: 'Preparación del tobillo · uso habitual',
-    weighted: false
+    subs: [
+      sub('saltos-sitio', 'Saltos en el sitio', 'con más flexión de rodilla.'),
+      sub('skipping-bajo', 'Skipping bajo', 'sin impacto.'),
+      sub('talones-rapidos', 'Elevación rápida de talones', 'sin saltar.')
+    ],
+    basis: 'Práctica habitual de calentamiento',
+    weighted: false,
+    noRecord: true
   },
   'hip-flexor': {
     name: 'Estiramiento de psoas',
     target: 'Flexor de cadera',
     why: 'La cadera pasa muchas horas flexionada. Recuperar extensión ayuda a correr sin compensar con la lumbar.',
     cues: ['Rodilla trasera apoyada y pelvis neutra.', 'Avanza la cadera sin arquear la espalda.', 'Respira y mantén una tensión suave, sin dolor.'],
-    subs: [sub('psoas-pared', 'Estiramiento en pared', 'si el suelo incomoda.'), sub('movilidad-9090', 'Movilidad 90/90', 'si prefieres dinámico. Se anota en repeticiones.', { unit: 'reps', min: 6, max: 8 })],
-    basis: 'Movilidad de cadera · uso habitual',
+    subs: [
+      sub('psoas-pared', 'Estiramiento en pared', 'si el suelo incomoda.'),
+      sub('movilidad-9090', 'Movilidad 90/90', 'si prefieres dinámico. Se anota en repeticiones.', { unit: 'reps', min: 6, max: 8 })
+    ],
+    basis: 'Práctica habitual de movilidad',
     weighted: false,
     unit: 'seg',
-    sided: true
+    sided: true,
+    noRecord: true
   },
   'adductor-rockback': {
     name: 'Rockback de aductores',
     target: 'Aductores · cadera',
     why: 'Movilidad suave para la cara interna de la cadera, útil después de días de campo con muchos cambios de dirección.',
     cues: ['Rodillas apoyadas y pies abiertos.', 'Lleva la cadera atrás manteniendo la espalda larga.', 'No fuerces el rango ni rebotes.'],
-    subs: [sub('mariposa', 'Mariposa sentado', 'más pasiva. Se anota en segundos.', { unit: 'seg', sided: false, min: 30, max: 45 }), sub('copenhagen-corto', 'Copenhagen corto', 'si buscas activación suave.', { min: 6, max: 8 })],
-    basis: 'Movilidad de cadera · uso habitual',
+    subs: [
+      sub('mariposa', 'Mariposa sentado', 'más pasiva. Se anota en segundos.', { unit: 'seg', sided: false, min: 30, max: 45 }),
+      sub('aductor-lateral', 'Estiramiento lateral de aductores', 'de pie, con una pierna estirada hacia un lado. Se anota en segundos.', { unit: 'seg', min: 20, max: 30 })
+    ],
+    basis: 'Práctica habitual de movilidad',
     weighted: false,
-    sided: true
+    sided: true,
+    noRecord: true
   },
   'cat-cow': {
     name: 'Gato-camello',
     target: 'Columna · movilidad',
-    why: 'Movilidad suave de columna para recuperar sensación de movimiento y reducir rigidez percibida.',
-    cues: ['Manos bajo hombros y rodillas bajo cadera.', 'Alterna redondeo y extensión sin forzar.', 'Coordina con la respiración.'],
-    subs: [sub('cuadrupedia', 'Movilidad en cuadrupedia', 'círculos suaves.'), sub('rotacion-toracica', 'Rotación torácica', 'si buscas más rotación.', { sided: true })],
-    basis: 'Movilidad suave · uso habitual',
-    weighted: false
+    why: 'Movilidad suave de columna para recuperar sensación de movimiento y reducir la rigidez percibida.',
+    cues: ['Manos bajo los hombros y rodillas bajo la cadera.', 'Alterna redondeo y extensión sin forzar.', 'Coordina con la respiración.'],
+    subs: [
+      sub('cuadrupedia', 'Movilidad en cuadrupedia', 'círculos suaves.'),
+      sub('rotacion-toracica', 'Rotación torácica', 'si buscas más rotación.', { sided: true })
+    ],
+    basis: 'Práctica habitual de movilidad',
+    weighted: false,
+    noRecord: true
   },
   thoracic: {
     name: 'Rotación torácica',
     target: 'Columna dorsal · rotación',
     why: 'Recuperar rotación torácica ayuda a que la cadera y el hombro no compensen durante el gesto deportivo.',
-    cues: ['Manos bajo hombros y rodillas bajo cadera.', 'Abre el codo hacia el techo sin mover la pelvis.', 'Respira al final del rango y vuelve lento.'],
-    subs: [sub('rotacion-sentado', 'Rotación sentado', 'si el suelo incomoda.'), sub('gato-camello', 'Gato-camello', 'movilidad más global.', { sided: false, min: 8, max: 10 })],
-    basis: 'Movilidad torácica · uso habitual',
+    cues: ['Manos bajo los hombros y rodillas bajo la cadera.', 'Abre el codo hacia el techo sin mover la pelvis.', 'Respira al final del rango y vuelve lento.'],
+    subs: [
+      sub('rotacion-sentado', 'Rotación sentado', 'si el suelo incomoda.'),
+      sub('gato-camello', 'Gato-camello', 'movilidad más global.', { sided: false, min: 8, max: 10 })
+    ],
+    basis: 'Práctica habitual de movilidad',
     weighted: false,
-    sided: true
+    sided: true,
+    noRecord: true
   },
   breathing: {
     name: 'Respiración 90/90',
     target: 'Diafragma · control',
-    why: 'Respirar lento en una posición cómoda favorece la relajación y baja el tono después de entrenar o competir.',
-    cues: ['Tumbado, con las piernas en 90/90 sobre una pared o una silla.', 'Inhala por la nariz y exhala largo, sin forzar.', 'Costillas abajo; cuello y mandíbula relajados.'],
-    subs: [sub('respiracion-sentado', 'Respiración sentado', 'si no puedes tumbarte con los pies elevados.'), sub('respiracion-pelota', 'Respiración con pelota', 'apoyando la espalda.')],
-    basis: 'Recuperación · uso habitual',
+    why: 'Respirar lento en una posición cómoda favorece la relajación después de entrenar o competir.',
+    cues: ['Tumbado, con las piernas a 90° sobre una pared o una silla.', 'Inhala por la nariz y exhala largo, sin forzar.', 'Costillas abajo; cuello y mandíbula relajados.'],
+    subs: [
+      sub('respiracion-sentado', 'Respiración sentado', 'si no puedes tumbarte con los pies elevados.'),
+      sub('respiracion-pelota', 'Respiración con pelota', 'apoyando la espalda.')
+    ],
+    basis: 'Práctica habitual de recuperación',
     weighted: false,
-    unit: 'min'
+    unit: 'min',
+    noRecord: true
   },
   bike: {
     name: 'Bici estática suave',
     target: 'Aeróbico de recuperación',
-    why: 'Rodaje cómodo para mover sangre sin añadir fatiga. Mantén una intensidad en la que puedas conversar.',
+    why: 'Rodaje cómodo para mover el cuerpo sin añadir fatiga. Mantén una intensidad en la que puedas conversar.',
     cues: ['Cadencia cómoda y resistencia baja.', 'Espalda relajada y hombros bajos.', 'Si no puedes hablar, baja el ritmo.'],
-    subs: [sub('caminata', 'Caminata', 'sin material.'), sub('eliptica', 'Elíptica suave', 'si la prefieres.')],
-    basis: 'Recuperación activa · uso habitual',
+    subs: [
+      sub('caminata', 'Caminata', 'sin material.'),
+      sub('eliptica', 'Elíptica suave', 'si la prefieres.')
+    ],
+    basis: 'Práctica habitual de recuperación',
     weighted: false,
-    unit: 'min'
+    unit: 'min',
+    noRecord: true
   },
   walk: {
     name: 'Caminata',
     target: 'Recuperación activa',
     why: 'Caminar facilita el movimiento y reduce la rigidez percibida sin coste de recuperación.',
     cues: ['Ritmo cómodo y postura alta.', 'Respira por la nariz si puedes.', 'No busques pasos rápidos ni fatiga.'],
-    subs: [sub('bici-suave', 'Bici suave', 'si prefieres cero impacto.'), sub('movilidad-suave', 'Movilidad suave', 'si el día es de descanso.')],
-    basis: 'Recuperación activa · uso habitual',
+    subs: [
+      sub('bici-suave', 'Bici suave', 'si prefieres cero impacto.'),
+      sub('movilidad-suave', 'Movilidad suave', 'si el día es de descanso.')
+    ],
+    basis: 'Práctica habitual de recuperación',
     weighted: false,
-    unit: 'min'
+    unit: 'min',
+    noRecord: true
   },
   'calf-stretch': {
     name: 'Estiramiento de gemelo',
     target: 'Gemelo · tobillo',
     why: 'Mantener el rango de tobillo ayuda a que la zancada y la sentadilla no pierdan profundidad.',
     cues: ['Manos a la pared y pierna trasera estirada.', 'Talón al suelo y rodilla trasera recta.', 'Tensión suave, sin rebotes ni dolor.'],
-    subs: [sub('gemelo-escalon', 'Estiramiento en escalón', 'más control del rango.'), sub('tobillo-pared', 'Movilidad de tobillo en pared', 'dinámico y suave. Se anota en repeticiones.', { unit: 'reps', min: 8, max: 10 })],
-    basis: 'Movilidad de tobillo · uso habitual',
+    subs: [
+      sub('gemelo-escalon', 'Estiramiento en escalón', 'más control del rango.'),
+      sub('tobillo-pared', 'Movilidad de tobillo en pared', 'dinámico y suave. Se anota en repeticiones.', { unit: 'reps', min: 8, max: 10 })
+    ],
+    basis: 'Práctica habitual de movilidad',
     weighted: false,
     unit: 'seg',
-    sided: true
+    sided: true,
+    noRecord: true
   },
   'hamstring-iso': {
     name: 'Isométrico de isquios',
     target: 'Isquios · activación suave',
-    why: 'Activa isquios con poco daño muscular en un día de recuperación. La idea es sentir tensión, no fatiga.',
-    cues: ['Talón clavado en el suelo con rodilla semiflexionada.', 'Aprieta isquios sin mover la cadera.', 'Respira y mantén una tensión moderada.'],
-    subs: [sub('puente-isometrico', 'Puente isométrico', 'con cadera elevada.'), sub('nordic-isometrico', 'Isométrico nórdico', 'si toleras la posición.')],
-    basis: 'Activación suave · uso habitual',
+    why: 'Activa los isquios con una tensión moderada y sin movimiento, así que apenas genera agujetas. Sirve en recuperación, activación o antes de competir.',
+    cues: ['Talón clavado en el suelo con la rodilla semiflexionada.', 'Aprieta los isquios sin mover la cadera.', 'Respira y mantén una tensión moderada, sin llegar al esfuerzo máximo.'],
+    subs: [
+      sub('puente-isometrico', 'Puente isométrico', 'con la cadera elevada.'),
+      sub('isometrico-sentado', 'Isométrico de isquios sentado', 'talón contra el suelo, sin tumbarte.')
+    ],
+    basis: 'Práctica habitual de activación',
     weighted: false,
-    unit: 'seg'
+    unit: 'seg',
+    noRecord: true
+  },
+  'adductor-squeeze': {
+    name: 'Apretón de aductores',
+    target: 'Aductores · activación suave',
+    why: 'Isométrico suave que despierta la cara interna de la cadera con muy poca fatiga. Sirve antes de entrenar o competir; no sustituye al trabajo de fuerza de aductores.',
+    cues: ['Tumbado, con las rodillas flexionadas y un balón o una almohada entre ellas.', 'Aprieta con una intensidad moderada, sin que la pelvis se mueva.', 'Mantén respirando con normalidad y suelta sin brusquedad.'],
+    subs: [
+      sub('squeeze-sentado', 'Apretón de aductores sentado', 'en una silla, si no quieres tumbarte.')
+    ],
+    basis: 'Práctica habitual de activación',
+    weighted: false,
+    unit: 'seg',
+    noRecord: true
+  },
+  'sentadilla-frontal': {
+    name: 'Sentadilla frontal',
+    target: 'Cuádriceps · tronco · extensión de rodilla',
+    why: 'Con la barra por delante, el tronco se mantiene más vertical y el cuádriceps trabaja más que en la sentadilla trasera. Pide más movilidad de muñeca y hombro.',
+    cues: ['Barra sobre los deltoides y codos altos; agarre relajado.', 'Tronco vertical y rodillas siguiendo la punta del pie.', 'Baja hasta donde puedas mantener los codos arriba; sube sin perder la posición.'],
+    subs: [],
+    basis: 'ACSM 2009 · progresión de fuerza',
+    weighted: true,
+    unit: 'reps',
+    repMin: 6,
+    repMax: 8,
+    load: 'RPE 7–8 · 2–3 RIR',
+    restSec: 150,
+    note: 'Si te cuesta el agarre, cruza los brazos o usa una mancuerna.'
+  },
+  'peso-muerto-sumo': {
+    name: 'Peso muerto sumo',
+    target: 'Glúteo · isquios · aductores',
+    why: 'Bisagra con las piernas abiertas: el recorrido es más corto y suma trabajo de aductores y glúteo respecto al peso muerto rumano.',
+    cues: ['Pies anchos, puntas hacia fuera y rodillas siguiendo esa dirección.', 'Barra pegada a las piernas; pecho alto antes de tirar.', 'Empuja el suelo y bloquea la cadera sin hiperextender.'],
+    subs: [],
+    basis: 'ACSM 2009 · progresión de fuerza',
+    weighted: true,
+    unit: 'reps',
+    repMin: 5,
+    repMax: 6,
+    load: 'RPE 7–8 · 2–3 RIR',
+    restSec: 180,
+    note: 'Empieza con una carga que te deje dos repeticiones en reserva; la técnica manda sobre el peso.'
+  },
+  'zancada-caminando': {
+    name: 'Zancada caminando',
+    target: 'Cuádriceps · glúteo · control unilateral',
+    why: 'Encadena pasos y exige estabilidad en cada apoyo. Suma trabajo unilateral y control de rodilla con menos demanda de equilibrio que la sentadilla búlgara.',
+    cues: ['Paso largo y tronco alto; el talón delantero apoya primero.', 'Rodilla delantera sobre el pie y trasera hacia el suelo sin rebotar.', 'Empuja con la pierna de atrás para dar el siguiente paso.'],
+    subs: [],
+    basis: 'ACSM 2009 · progresión de fuerza',
+    weighted: true,
+    unit: 'reps',
+    repMin: 8,
+    repMax: 10,
+    load: 'RPE 7 · por lado',
+    restSec: 90,
+    sided: true,
+    note: 'Cuenta las repeticiones de una pierna y empieza siempre por la más débil.'
+  },
+  'remo-barra': {
+    name: 'Remo con barra',
+    target: 'Dorsal · romboides · bíceps',
+    why: 'Versión bilateral del remo: permite más carga y exige sostener la espalda neutra mientras tiras. Un dorsal fuerte ayuda a proteger el balón y a mantener la postura al correr.',
+    cues: ['Bisagra ligera: cadera atrás y espalda neutra.', 'Tira con los codos hacia la cadera sin encoger el hombro.', 'Baja la barra controlando dos segundos.'],
+    subs: [],
+    basis: 'ACSM 2009 · progresión de fuerza',
+    weighted: true,
+    unit: 'reps',
+    repMin: 8,
+    repMax: 10,
+    load: 'RPE 7',
+    restSec: 120,
+    note: 'Si notas la lumbar, apoya el pecho en un banco inclinado o baja la carga.'
+  },
+  'press-militar': {
+    name: 'Press militar',
+    target: 'Hombro · tríceps · tronco',
+    why: 'Empuje por encima de la cabeza para mantener un hombro fuerte y estable. También entrena al tronco para transmitir la fuerza de las piernas a los brazos.',
+    cues: ['Barra sobre la parte alta del pecho y muñecas alineadas.', 'Aprieta glúteo y abdomen; no arquees la lumbar.', 'Empuja la barra hacia arriba y mete la cabeza cuando pase.'],
+    subs: [],
+    basis: 'ACSM 2009 · progresión de fuerza',
+    weighted: true,
+    unit: 'reps',
+    repMin: 6,
+    repMax: 8,
+    load: 'RPE 7',
+    restSec: 120,
+    note: 'Si el hombro molesta, usa un rango sin dolor y baja la carga.'
+  },
+  'face-pull': {
+    name: 'Face pull',
+    target: 'Deltoides posterior · escápulas · rotadores externos',
+    why: 'Refuerza la parte de atrás del hombro y la rotación externa, que suelen quedarse cortas frente al volumen de empuje. Ayuda a mantener el hombro sano durante la temporada.',
+    cues: ['Polea a la altura de la cara y cuerda con agarre neutro.', 'Tira hacia la frente separando las manos y juntando las escápulas.', 'Codos altos; vuelve lento sin perder la postura.'],
+    subs: [
+      sub('face-pull-banda', 'Face pull con banda', 'si no tienes polea.', { weighted: false, min: 12, max: 15 }),
+      sub('face-pull-pajaro', 'Pájaro con mancuernas', 'más fácil de regular si entrenas en casa.', { min: 10, max: 12 }),
+      sub('face-pull-rotacion', 'Rotación externa con banda', 'trabajo más analítico de rotadores.', { weighted: false, min: 12, max: 15 })
+    ],
+    basis: 'Práctica habitual de preparación física',
+    weighted: true,
+    unit: 'reps',
+    repMin: 12,
+    repMax: 15,
+    load: 'RPE 6–7 · ligero',
+    restSec: 60,
+    note: 'Es un ejercicio de calidad: si el peso te obliga a encoger el hombro, baja la carga.'
+  },
+  'swing-kettlebell': {
+    name: 'Swing con kettlebell',
+    target: 'Glúteo · isquios · potencia de cadera',
+    why: 'Bisagra explosiva que entrena la extensión rápida de cadera. Es potencia con carga moderada, no un ejercicio de fuerza máxima.',
+    cues: ['Bisagra de cadera; la pesa sube por el impulso, no por los brazos.', 'Cadera hacia atrás y pecho alto; no conviertas el swing en una sentadilla.', 'Bloquea el glúteo arriba y deja que la pesa vuelva entre las piernas.'],
+    subs: [],
+    basis: 'Práctica habitual de preparación física',
+    weighted: true,
+    unit: 'reps',
+    repMin: 10,
+    repMax: 12,
+    load: 'Peso moderado · técnica primero',
+    restSec: 90,
+    note: 'Para si pierdes el control de la cadera o la espalda se redondea.'
+  },
+  'rueda-abdominal': {
+    name: 'Rueda abdominal',
+    target: 'Core anterior · anti-extensión',
+    why: 'Anti-extensión exigente: enseña a mantener la columna estable mientras los brazos se alejan del cuerpo.',
+    cues: ['Rodillas apoyadas y pelvis en retroversión antes de avanzar.', 'Avanza solo hasta donde puedas mantener la lumbar sin arquearse.', 'Vuelve tirando con el abdomen, no con la espalda.'],
+    subs: [],
+    basis: 'Práctica habitual de preparación física',
+    weighted: false,
+    unit: 'reps',
+    repMin: 6,
+    repMax: 10,
+    load: 'Control · sin fallo lumbar',
+    restSec: 60,
+    note: 'Si la lumbar se arquea, acorta el recorrido; si aun así molesta, haz la plancha frontal.'
+  },
+  'lenador-polea': {
+    name: 'Leñador en polea',
+    target: 'Core · rotación · oblicuos',
+    why: 'Rotación con resistencia constante para entrenar la transferencia de fuerza entre cadera y hombros, presente en el golpeo y en los giros para proteger el balón.',
+    cues: ['Polea alta o media y pies firmes; cadera y hombros acompañan el giro.', 'Tira en diagonal sin bloquear la respiración.', 'Controla la vuelta; no dejes que la polea te arrastre.'],
+    subs: [],
+    basis: 'Práctica habitual de preparación física',
+    weighted: true,
+    unit: 'reps',
+    repMin: 8,
+    repMax: 10,
+    load: 'Carga ligera · control',
+    restSec: 60,
+    sided: true,
+    note: 'Anota un lado y repite las mismas repeticiones con el otro.'
   }
 };
 
@@ -1135,7 +2209,8 @@ var BASE = {
  * Sustituto de un ejercicio. Hereda unidad, carga, lado y rango del ejercicio
  * principal salvo que se indique lo contrario. El id es estable: se guarda en
  * el registro, así que no debe cambiarse una vez publicado.
- * opts: { unit, weighted, sided, min, max }
+ * opts: { unit, weighted, sided, min, max, ref }
+ *   ref  id de otra entrada de BASE: aporta técnica, motivo, unidad, carga y rango propios.
  */
 function sub(id, name, description, opts) {
   return Object.assign({ id: id, n: name, d: description }, opts || {});
@@ -1160,21 +2235,32 @@ function buildVariants(exercise) {
     var item = subs[i];
     if (!item.id || seen[item.id]) throw new Error('Variante repetida o sin id en ' + exercise.id + ': ' + item.id);
     seen[item.id] = true;
-    var repMin = item.min !== undefined ? item.min : exercise.repMin;
-    var repMax = item.max !== undefined ? item.max : exercise.repMax;
+    var source = null;
+    if (item.ref) {
+      source = BASE[item.ref];
+      if (!source) throw new Error('Referencia desconocida en ' + exercise.id + ': ' + item.ref);
+    }
+    var unit = item.unit !== undefined ? item.unit : source ? source.unit : exercise.unit;
+    var weighted = item.weighted !== undefined ? item.weighted : source ? source.weighted : exercise.weighted;
+    var sided = item.sided !== undefined ? item.sided : source ? Boolean(source.sided) : exercise.sided;
+    var repMin = item.min !== undefined ? item.min : source ? source.repMin : exercise.repMin;
+    var repMax = item.max !== undefined ? item.max : source ? source.repMax : exercise.repMax;
     // Si cambia la unidad y no se indica rango, el del ejercicio principal no tiene sentido.
-    if (item.unit !== undefined && item.unit !== exercise.unit && item.min === undefined) {
+    if (!source && item.unit !== undefined && item.unit !== exercise.unit && item.min === undefined) {
       throw new Error('Falta el rango de la variante ' + item.id + ' de ' + exercise.id);
     }
     list.push({
       key: item.id,
       name: item.n,
       description: item.d,
-      unit: item.unit !== undefined ? item.unit : exercise.unit,
-      weighted: item.weighted !== undefined ? item.weighted : exercise.weighted,
-      sided: item.sided !== undefined ? item.sided : exercise.sided,
+      unit: unit,
+      weighted: weighted,
+      sided: sided,
       repMin: repMin,
       repMax: repMax !== undefined ? repMax : repMin,
+      cues: source ? source.cues : undefined,
+      why: source ? source.why : undefined,
+      basis: source ? source.basis : undefined,
       isBase: false
     });
   }
@@ -1193,22 +2279,27 @@ function w(name, dose, cue) {
   return { n: name, d: dose, c: cue };
 }
 
+/* Sesiones --------------------------------------------------------------------
+ * duration es la duración orientativa de la sesión completa (calentamiento incluido);
+ * la prueba de tests/training.test.mjs comprueba que coincide con estimateMinutes.
+ * Las sesiones de activación y de partido no incluyen Copenhagen ni nórdicos: son
+ * ejercicios de fuerza que generan agujetas y no deben hacerse justo antes de competir.
+ */
 var DAYS = {
   strength: {
     label: 'Fuerza global',
     eyebrow: 'Día de fuerza',
-    intro: 'Fuerza bilateral y unilateral, empuje, tracción y prehab de isquios. Es la sesión que sostiene potencia, sprint y duelos; si el partido está cerca, reduce el volumen.',
-    duration: '60–75 min',
+    intro: 'Fuerza de piernas, empuje y tracción, con prehab de isquios y gemelos. Es la sesión principal de la semana; si el partido está cerca, reduce el volumen.',
+    duration: '65–75 min',
     intensity: 'RPE 7–8',
     warmupTitle: 'Calentamiento progresivo',
     warmupDuration: '10 min',
     warmup: [
       w('Bici, remo o cuerda', '4 min', 'Ritmo suave; deberías poder hablar.'),
       w('Movilidad 90/90', '6 por lado', 'Abre la cadera con respiración, sin forzar.'),
-      w('Puente de glúteo', '2 × 10', 'Activa glúteo; costillas abajo.'),
+      w('Puente de glúteo', '2 × 10', 'Activa el glúteo; costillas abajo.'),
       w('Paseo lateral con banda', '2 × 8 pasos por lado', 'Rodillas alineadas y pasos controlados.'),
-      w('Band pull-apart', '2 × 12', 'Escápulas atrás, cuello largo.'),
-
+      w('Band pull-apart', '2 × 12', 'Escápulas atrás, cuello largo.')
     ],
     ramp: 'Antes de la sentadilla haz 2–3 series de aproximación (barra, 50 %, 70 %). No cuentan como series de trabajo.',
     exercises: [
@@ -1217,80 +2308,81 @@ var DAYS = {
       p('bench', { group: 'Fuerza base', sets: 3, repMin: 6, repMax: 8, load: 'RPE 7–8', restSec: 150 }),
       p('row', { group: 'Fuerza base', sets: 3, repMin: 8, repMax: 10, load: 'RPE 7', restSec: 120 }),
       p('bulgara', { group: 'Unilateral y prehab', sets: 2, repMin: 8, repMax: 8, load: 'RPE 7 · por lado', restSec: 90, ret: 'opt', note: 'Anota las repeticiones por lado y empieza por la pierna más débil.' }),
-      p('nordic', { group: 'Unilateral y prehab', sets: 3, repMin: 5, repMax: 6, load: 'Excéntrico controlado', restSec: 120, ret: 'opt', retNote: 'Tras una pausa larga genera mucha agujeta: haz 2–3 repeticiones con ayuda de las manos o una banda.', note: 'Si no controlas la bajada, usa una banda o baja a 3–4 repeticiones.' }),
+      p('nordic', { group: 'Unilateral y prehab', sets: 3, repMin: 5, repMax: 6, load: 'Excéntrico controlado', restSec: 120, ret: 'opt', retReps: [3, 4], retNote: 'Tras una pausa larga genera mucha agujeta: haz 3–4 repeticiones con ayuda de las manos o de una banda.', note: 'Si no controlas la bajada, usa una banda o baja a 3–4 repeticiones.' }),
       p('gemelo', { group: 'Unilateral y prehab', sets: 3, repMin: 10, repMax: 12, load: 'RPE 8', restSec: 60, ret: 'opt' }),
-      p('pallof', { group: 'Core', sets: 2, repMin: 10, repMax: 10, load: 'Control · por lado', restSec: 60, ret: 'opt', note: 'Anota las repeticiones de un lado y haz las mismas en el otro.' })
+      p('face-pull', { group: 'Hombro y escápulas', sets: 2, repMin: 12, repMax: 15, load: 'RPE 6–7 · ligero', restSec: 60, ret: 'opt' })
     ],
-    finish: ['Respiración 90/90 durante 2 minutos.', 'Estiramiento suave de psoas, 30 segundos por lado.', 'Anota cómo has terminado; si las últimas series pierden técnica, la próxima vez baja la carga un 5 %.'],
-    coach: ['Si el partido es en menos de 48 h, quita la última serie de sentadilla y peso muerto.', 'Deja 2–3 repeticiones en reserva: no busques el fallo.', 'En los unilaterales, empieza siempre por la pierna más débil.']
+    finish: ['Respiración 90/90 durante 2 minutos.', 'Estiramiento suave de psoas, 30 segundos por lado.', 'Anota cómo has terminado; si las últimas series pierden técnica, la próxima vez baja un poco la carga.'],
+    coach: ['Si hay partido en menos de 48 h, quita la última serie de sentadilla y peso muerto y omite el curl nórdico: genera agujetas.', 'Deja 2–3 repeticiones en reserva: no busques el fallo.', 'En los unilaterales, empieza siempre por la pierna más débil.']
   },
   core: {
     label: 'Core y estabilidad',
     eyebrow: 'Día de core',
     intro: 'Estabilidad del tronco, aductores y control de cadera. Trabajo de calidad, sin convertir el core en un circuito de fatiga.',
-    duration: '30–40 min',
+    duration: '45–55 min',
     intensity: 'RPE 6–7',
     warmupTitle: 'Preparación de tronco y cadera',
-    warmupDuration: '6 min',
+    warmupDuration: '7 min',
     warmup: [
       w('Respiración 90/90', '2 min', 'Baja el tono y siente las costillas.'),
       w('Gato-camello', '8 repeticiones', 'Movilidad suave de columna.'),
-      w('Puente de glúteo', '2 × 10', 'Activa glúteo sin arquear la lumbar.'),
+      w('Puente de glúteo', '2 × 10', 'Activa el glúteo sin arquear la lumbar.'),
       w('Dead bug lento', '2 × 6 por lado', 'Aprende la posición antes de cargar.'),
       w('Movilidad de tobillo en pared', '10 por lado', 'Rodilla hacia la pared sin levantar el talón.')
     ],
     exercises: [
       p('pallof', { group: 'Estabilidad y control', sets: 3, repMin: 10, repMax: 10, load: 'Control · por lado', restSec: 60, note: '10 repeticiones por lado; cambia de lado entre series si lo necesitas.' }),
       p('dead-bug', { group: 'Estabilidad y control', sets: 3, repMin: 8, repMax: 10, load: 'Control · sin fallo', restSec: 60 }),
-      p('copenhagen', { group: 'Estabilidad y control', sets: 3, repMin: 6, repMax: 8, load: 'Palanca corta si eres nuevo', restSec: 90, ret: 'opt', retNote: 'Tras una pausa larga, empieza con la rodilla apoyada y palanca corta.', note: 'Anota las repeticiones por lado; empieza con la rodilla apoyada.' }),
+      p('copenhagen', { group: 'Estabilidad y control', sets: 3, repMin: 6, repMax: 8, load: 'Palanca corta si eres nuevo', restSec: 90, ret: 'opt', retReps: [5, 6], retNote: 'Tras una pausa larga, empieza con la rodilla apoyada y la palanca corta.', note: 'Anota las repeticiones por lado; empieza con la rodilla apoyada.' }),
       p('side-plank', { group: 'Estabilidad y control', sets: 3, repMin: 25, repMax: 35, load: 'Por lado · sin dolor', restSec: 45 }),
       p('bird-dog', { group: 'Estabilidad y control', sets: 2, repMin: 8, repMax: 8, load: 'Pausa de 2 s', restSec: 45 }),
       p('farmer', { group: 'Carga y cierre', sets: 3, repMin: 20, repMax: 30, load: 'Carga moderada · por mano', restSec: 90, ret: 'opt', note: 'Distancia por mano; si el agarre falla, baja el peso.' }),
       p('hollow', { group: 'Carga y cierre', sets: 3, repMin: 25, repMax: 35, load: 'Control lumbar', restSec: 60, ret: 'opt' })
     ],
-    finish: ['Respiración 90/90 durante 2 minutos.', 'Estiramiento suave de aductores, sin rebotes.', 'Si mañana hay partido, termina sin fatiga y prioriza calidad.'],
-    coach: ['Calidad antes que cantidad: si pierdes la posición, termina la serie.', 'El Copenhagen se progresa desde palanca corta; no empieces por la versión completa.', 'No conviertas el core en un circuito de fatiga antes del partido.']
+    finish: ['Respiración 90/90 durante 2 minutos.', 'Estiramiento suave de aductores, sin rebotes.', 'Si mañana hay partido, termina sin fatiga y prioriza la calidad.'],
+    coach: ['Calidad antes que cantidad: si pierdes la posición, termina la serie.', 'El Copenhagen se progresa desde la palanca corta; no empieces por la versión completa. Si hay partido en menos de 48 h, omítelo.', 'No conviertas el core en un circuito de fatiga antes del partido.']
   },
   football: {
     label: 'Día de fútbol',
     eyebrow: 'Complemento de campo',
-    intro: 'Complemento corto para un día de campo: cadera, isquios y aductores sin añadir fatiga innecesaria. Hazlo después del entrenamiento o separado de él al menos 4 horas.',
-    duration: '35–45 min',
+    intro: 'Complemento corto para un día de campo: cadera, isquios y aductores sin añadir fatiga innecesaria. Hazlo después del entrenamiento o separado de él por varias horas.',
+    duration: '40–45 min',
     intensity: 'RPE 6–7',
     warmupTitle: 'Calentamiento corto',
     warmupDuration: '8 min',
     warmup: [
-      w('Bici suave', '4 min', 'Sube pulsaciones sin fatigar.'),
+      w('Bici suave', '4 min', 'Sube las pulsaciones sin fatigar.'),
       w('Movilidad 90/90', '6 por lado', 'Cadera disponible para el campo.'),
-      w('Puente de glúteo', '2 × 10', 'Activa glúteo antes de cargar.'),
+      w('Puente de glúteo', '2 × 10', 'Activa el glúteo antes de cargar.'),
       w('Paseo lateral con banda', '2 × 8 pasos por lado', 'Glúteo medio y control de rodilla.'),
-      w('Balanceo de pierna', '2 × 10 por lado', 'Rango de sprint sin dolor.'),
-
+      w('Balanceo de pierna', '2 × 10 por lado', 'Rango de sprint sin dolor.')
     ],
     ramp: 'En el empuje de cadera, haz 2 series de aproximación al 50 % y 70 %. En el peso muerto a una pierna, empieza con poco peso.',
     exercises: [
       p('hip-thrust', { group: 'Bloque complementario', sets: 3, repMin: 8, repMax: 10, load: 'RPE 7', restSec: 120 }),
       p('sl-rdl', { group: 'Bloque complementario', sets: 2, repMin: 8, repMax: 8, load: 'RPE 6–7 · por lado', restSec: 90, note: 'Empieza por la pierna más débil.' }),
-      p('copenhagen', { group: 'Bloque complementario', sets: 2, repMin: 8, repMax: 8, load: 'Por lado · palanca corta', restSec: 75, ret: 'opt' }),
-      p('nordic', { group: 'Bloque complementario', sets: 2, repMin: 5, repMax: 6, load: 'Excéntrico controlado', restSec: 120, ret: 'opt', retNote: 'Tras una pausa larga genera mucha agujeta: haz 2–3 repeticiones con ayuda de las manos o una banda.', note: 'Si compites en menos de 48 h y notas los isquios cargados, omite este ejercicio.' }),
+      p('copenhagen', { group: 'Bloque complementario', sets: 2, repMin: 8, repMax: 8, load: 'Por lado · palanca corta', restSec: 75, ret: 'opt', retReps: [5, 6], retNote: 'Tras una pausa larga, empieza con la rodilla apoyada y la palanca corta.', note: 'Si compites en menos de 48 h, omite este ejercicio: genera agujetas.' }),
+      p('nordic', { group: 'Bloque complementario', sets: 2, repMin: 5, repMax: 6, load: 'Excéntrico controlado', restSec: 120, ret: 'opt', retReps: [3, 4], retNote: 'Tras una pausa larga genera mucha agujeta: haz 3–4 repeticiones con ayuda de las manos o de una banda.', note: 'Si compites en menos de 48 h, omite este ejercicio: genera agujetas.' }),
       p('gemelo', { group: 'Bloque complementario', sets: 2, repMin: 12, repMax: 15, load: 'RPE 8', restSec: 60 }),
       p('pallof', { group: 'Bloque complementario', sets: 2, repMin: 10, repMax: 10, load: 'Control · por lado', restSec: 45, ret: 'opt' })
     ],
     finish: ['Movilidad suave de cadera y tobillo, 2 minutos.', 'Respiración 90/90 durante 2 minutos.', 'Hidrátate y prioriza la cena; no añadas trabajo extra.'],
-    coach: ['Si el gimnasio va antes del campo, cambia a la sesión de activación.', 'Evita nórdicos y Copenhagen si compites en menos de 48 h y notas dolor.', 'Anota las cargas para mantener la fuerza durante la temporada.']
+    coach: ['Si el gimnasio va antes del campo, cambia a la sesión de activación.', 'Si compites en menos de 48 h, omite el curl nórdico y el Copenhagen, y haz solo el resto. Si notas dolor en isquios o ingle, omítelos también.', 'Anota las cargas para mantener la fuerza durante la temporada.']
   },
   match: {
     label: 'Día de partido',
     eyebrow: 'Activación pre-partido',
     intro: 'Activación específica para competir. Nada nuevo, nada fatigante: termina preparado, no cansado.',
-    duration: '20–25 min',
+    duration: '25–30 min',
     intensity: 'RPE 3–5',
+    transition: 20,
+    pace: { rep: 2.5, min: 20 },
     warmupTitle: 'Calentamiento general',
     warmupDuration: '10 min',
     warmup: [
-      w('Trote suave o bici', '5 min', 'Sube temperatura sin buscar fatiga.'),
+      w('Trote suave o bici', '5 min', 'Sube la temperatura sin buscar fatiga.'),
       w('Balanceo de pierna', '2 × 10 por lado', 'Rango de cadera controlado.'),
-      w('Paseo lateral con banda', '2 × 8 pasos por lado', 'Activa glúteo medio.'),
+      w('Paseo lateral con banda', '2 × 8 pasos por lado', 'Activa el glúteo medio.'),
       w('Movilidad de tobillo', '10 por lado', 'Prepara el tobillo para el impacto.'),
       w('Skipping suave', '2 × 15 m', 'Coordinación sin intensidad máxima.')
     ],
@@ -1300,26 +2392,26 @@ var DAYS = {
       p('leg-swing', { group: 'Activación', sets: 2, repMin: 10, repMax: 10, load: 'Control · por lado', restSec: 30 }),
       p('a-skip', { group: 'Activación', sets: 2, repMin: 20, repMax: 20, load: 'Ritmo cómodo', restSec: 30 }),
       p('pogo', { group: 'Activación', sets: 2, repMin: 10, repMax: 10, load: 'Contactos rápidos', restSec: 30 }),
-      p('calf-iso', { group: 'Prehab', sets: 2, repMin: 30, repMax: 30, load: 'Isométrico suave', restSec: 30 }),
-      p('nordic-iso', { group: 'Prehab', sets: 2, repMin: 20, repMax: 20, load: 'Isométrico suave', restSec: 30 })
+      p('calf-iso', { group: 'Prehab suave', sets: 2, repMin: 30, repMax: 30, load: 'Isométrico suave', restSec: 30 }),
+      p('hamstring-iso', { group: 'Prehab suave', sets: 2, repMin: 20, repMax: 20, load: 'Tensión moderada', restSec: 30 })
     ],
     finish: ['Respiración nasal durante 2 minutos.', 'Hidrátate y ve al campo sin añadir más trabajo.', 'Si algo duele, descártalo: hoy no se prueba nada nuevo.'],
-    coach: ['Nada nuevo: solo movimientos que ya dominas.', 'Termina activado, no cansado.', 'Si aparece un dolor agudo, para y consulta.']
+    coach: ['Nada nuevo: solo movimientos que ya dominas.', 'Termina activado, no cansado. Sin nórdicos ni Copenhagen: son ejercicios de fuerza que generan agujetas.', 'Si aparece un dolor agudo, para y consulta.']
   },
   activation: {
     label: 'Activación',
     eyebrow: 'Antes de entrenar',
     intro: 'Rutina breve para antes de entrenar o competir. Activa tobillo, glúteo, aductores e isquios sin restar energía.',
-    duration: '10–12 min',
+    duration: '20–25 min',
     intensity: 'RPE 4–5',
-    warmupTitle: 'Calentamiento general',
-    warmupDuration: '6 min',
+    transition: 20,
+    pace: { rep: 2.5, min: 20 },
+    warmupTitle: 'Puesta a punto',
+    warmupDuration: '5 min',
     warmup: [
-      w('Bici o cuerda', '4 min', 'Ritmo suave; termina con algo de calor.'),
-      w('Movilidad 90/90', '6 por lado', 'Cadera lista para el campo.'),
-      w('Movilidad de tobillo', '10 por lado', 'Talón abajo y rodilla hacia la pared.'),
-      w('Puente de glúteo', '2 × 10', 'Activa extensión de cadera.'),
-      w('Band pull-apart', '2 × 12', 'Prepara hombros y escápulas.')
+      w('Bici o cuerda', '3 min', 'Ritmo suave; si ya hiciste el calentamiento del equipo, sáltalo.'),
+      w('Movilidad 90/90', '5 por lado', 'Cadera lista para el campo.'),
+      w('Movilidad de tobillo', '10 por lado', 'Talón abajo y rodilla hacia la pared.')
     ],
     exercises: [
       p('band-walk', { group: 'Activación neuromuscular', sets: 2, repMin: 10, repMax: 10, load: 'Banda · por lado', restSec: 25 }),
@@ -1327,29 +2419,30 @@ var DAYS = {
       p('a-skip', { group: 'Activación neuromuscular', sets: 2, repMin: 20, repMax: 20, load: 'Ritmo cómodo', restSec: 30 }),
       p('pogo', { group: 'Activación neuromuscular', sets: 2, repMin: 10, repMax: 10, load: 'Contactos rápidos', restSec: 25 }),
       p('glute-bridge', { group: 'Activación neuromuscular', sets: 2, repMin: 10, repMax: 10, load: 'Peso corporal', restSec: 25 }),
-      p('copenhagen', { group: 'Prehab', sets: 2, repMin: 5, repMax: 5, load: 'Palanca corta · por lado', restSec: 45 }),
-      p('nordic-iso', { group: 'Prehab', sets: 2, repMin: 20, repMax: 20, load: 'Isométrico suave', restSec: 30 })
+      p('adductor-squeeze', { group: 'Prehab suave', sets: 2, repMin: 15, repMax: 20, load: 'Presión moderada', restSec: 30 }),
+      p('hamstring-iso', { group: 'Prehab suave', sets: 2, repMin: 20, repMax: 20, load: 'Tensión moderada', restSec: 30 })
     ],
     finish: ['No te alargues: un minuto de respiración y al campo.', 'Hidrátate y no añadas series extra.', 'Si notas dolor, quita el ejercicio.'],
-    coach: ['10–12 minutos; no busques fatiga.', 'Prioriza tobillo, glúteo y aductores.', 'Hazlo después del calentamiento general del equipo.']
+    coach: ['Entre 20 y 25 minutos con el calentamiento; no busques fatiga.', 'Prioriza tobillo, glúteo y aductores.', 'Sin nórdicos ni Copenhagen: son trabajo de fuerza y generan agujetas.', 'Hazlo después del calentamiento general del equipo.']
   },
   recovery: {
     label: 'Recuperación',
     eyebrow: 'Día de recuperación',
     intro: 'Movimiento suave, movilidad y respiración para bajar el tono. El objetivo es sentirte mejor, no sumar carga.',
-    duration: '25–35 min',
+    duration: '35–45 min',
     intensity: 'RPE 2–3',
+    transition: 20,
+    pace: { rep: 3, min: 20 },
     warmupTitle: 'Entrada suave',
     warmupDuration: '5 min',
     warmup: [
       w('Respiración 90/90', '2 min', 'Empieza tumbado y baja el ritmo.'),
-      w('Caminata o bici muy suave', '5 min', 'Ritmo de conversación.'),
       w('Movilidad 90/90', '5 por lado', 'Sin forzar el rango.'),
       w('Gato-camello', '6 repeticiones', 'Despierta la columna.')
     ],
     exercises: [
-      p('bike', { group: 'Aeróbico suave', sets: 1, repMin: 12, repMax: 15, load: 'RPE 2–3', restSec: 0 }),
-      p('breathing', { group: 'Movilidad y respiración', sets: 1, repMin: 5, repMax: 5, load: 'Respiración nasal', restSec: 0 }),
+      p('bike', { group: 'Aeróbico suave', sets: 1, repMin: 10, repMax: 12, load: 'RPE 2–3', restSec: 0 }),
+      p('breathing', { group: 'Movilidad y respiración', sets: 1, repMin: 3, repMax: 3, load: 'Respiración nasal', restSec: 0 }),
       p('cat-cow', { group: 'Movilidad y respiración', sets: 2, repMin: 8, repMax: 8, load: 'Suave', restSec: 30 }),
       p('hip-flexor', { group: 'Movilidad y respiración', sets: 2, repMin: 30, repMax: 30, load: 'Tensión suave · por lado', restSec: 30 }),
       p('adductor-rockback', { group: 'Movilidad y respiración', sets: 2, repMin: 10, repMax: 10, load: 'Sin dolor · por lado', restSec: 30 }),
@@ -1364,17 +2457,19 @@ var DAYS = {
     label: 'Descanso',
     eyebrow: 'Día de descanso',
     intro: 'Descanso real: sueño, comida e hidratación. Si te apetece moverte, tienes un bloque opcional muy suave.',
-    duration: '0–20 min opcional',
+    duration: '0–30 min opcional',
     intensity: 'Sin carga',
     optional: true,
+    transition: 20,
+    pace: { rep: 3, min: 20 },
     warmupTitle: 'Solo si haces el bloque opcional',
     warmupDuration: '2 min',
     warmup: [
       w('Respiración 90/90', '2 min', 'Empieza tumbado y baja el ritmo.')
     ],
     exercises: [
-      p('breathing', { group: 'Opcional', sets: 1, repMin: 5, repMax: 5, load: 'Respiración nasal', restSec: 0, optional: true }),
-      p('walk', { group: 'Opcional', sets: 1, repMin: 15, repMax: 20, load: 'Ritmo cómodo', restSec: 0, optional: true }),
+      p('breathing', { group: 'Opcional', sets: 1, repMin: 3, repMax: 3, load: 'Respiración nasal', restSec: 0, optional: true }),
+      p('walk', { group: 'Opcional', sets: 1, repMin: 10, repMax: 15, load: 'Ritmo cómodo', restSec: 0, optional: true }),
       p('cat-cow', { group: 'Opcional', sets: 1, repMin: 8, repMax: 8, load: 'Suave', restSec: 30, optional: true }),
       p('hip-flexor', { group: 'Opcional', sets: 1, repMin: 30, repMax: 30, load: 'Tensión suave · por lado', restSec: 30, optional: true })
     ],
@@ -1383,15 +2478,30 @@ var DAYS = {
   }
 };
 
+/* Evidencia ---------------------------------------------------------------------
+ * Cada afirmación del panel «Evidencia y criterios» corresponde a lo que dice la fuente
+ * (resumen de sus resultados); lo que no tiene fuente se presenta como pauta práctica.
+ */
 var EVIDENCE = [
   { text: 'Sadigursky D, et al. The FIFA 11+ injury prevention program for soccer players: a systematic review. BMC Sports Sci Med Rehabil. 2017;9:18.', url: 'https://doi.org/10.1186/s13102-017-0083-z' },
   { text: 'Harøy J, et al. The Adductor Strengthening Programme prevents groin problems among male football players: a cluster-randomised controlled trial. Br J Sports Med. 2019;53(3):150–157.', url: 'https://doi.org/10.1136/bjsports-2017-098937' },
   { text: 'van Dyk N, et al. Including the Nordic hamstring exercise in injury prevention programmes halves the rate of hamstring injuries: a systematic review and meta-analysis of 8459 athletes. Br J Sports Med. 2019;53(21):1362–1370.', url: 'https://doi.org/10.1136/bjsports-2018-100045' },
-  { text: 'Soligard T, et al. How much is too much? Part 1: International Olympic Committee consensus statement on load in sport and risk of injury. Br J Sports Med. 2016;50(17):1030–1041.', url: 'https://doi.org/10.1136/bjsports-2016-096581' },
+  { text: 'Soligard T, et al. How much is too much? (Part 1) International Olympic Committee consensus statement on load in sport and risk of injury. Br J Sports Med. 2016;50(17):1030–1041.', url: 'https://doi.org/10.1136/bjsports-2016-096581' },
   { text: 'Zourdos MC, et al. Novel resistance training-specific rating of perceived exertion scale measuring repetitions in reserve. J Strength Cond Res. 2016;30(1):267–275.', url: 'https://doi.org/10.1519/JSC.0000000000001049' },
   { text: 'American College of Sports Medicine. Progression models in resistance training for healthy adults. Med Sci Sports Exerc. 2009;41(3):687–708.', url: 'https://doi.org/10.1249/MSS.0b013e3181915670' },
   { text: 'Ardern CL, et al. 2016 Consensus statement on return to sport from the First World Congress in Sports Physical Therapy, Bern. Br J Sports Med. 2016;50(14):853–864.', url: 'https://doi.org/10.1136/bjsports-2016-096278' },
   { text: 'Silbernagel KG, et al. Continued sports activity, using a pain-monitoring model, during rehabilitation in patients with Achilles tendinopathy: a randomized controlled study. Am J Sports Med. 2007;35(6):897–906.', url: 'https://doi.org/10.1177/0363546506298279' }
+];
+
+var EVIDENCE_MAP = [
+  ['Calentamiento', 'Una revisión de 6 ensayos con 6.344 futbolistas encontró alrededor de un 30 % menos de lesiones con el programa FIFA 11+ (RR 0,70), con resultados heterogéneos entre estudios (Sadigursky, 2017).'],
+  ['Aductores', 'En equipos masculinos noruegos semiprofesionales, un programa de aductores basado en el Copenhagen se asoció a menos problemas de ingle: 13,5 % frente a 21,3 % de prevalencia media (Harøy, 2019). No demuestra que un solo ejercicio baste.'],
+  ['Isquios', 'Una revisión de 15 estudios en varios deportes encontró la mitad de lesiones de isquios (RR 0,49) en los programas que incluían el curl nórdico (van Dyk, 2019). Son programas completos, no solo el nórdico.'],
+  ['Carga', 'Los cambios bruscos de carga se asocian a más riesgo de lesión; conviene subir de forma gradual y respetar la recuperación (Soligard, 2016).'],
+  ['Progresión', 'Subir la carga cuando se completa el rango de repeticiones con buena técnica es la pauta general de progresión en adultos sanos (ACSM, 2009).'],
+  ['Esfuerzo', 'El RPE y las repeticiones en reserva (RIR) sirven para ajustar el esfuerzo de cada serie (Zourdos, 2016).'],
+  ['Vuelta', 'Tras una lesión, volver al deporte es un proceso con criterios, no solo cuestión de tiempo (Ardern, 2016). Las 2–4 semanas de la vuelta progresiva son una pauta práctica de este plan, no una cifra de ningún estudio.'],
+  ['Dolor', 'En tendinopatía de Aquiles se ha usado el control del dolor durante y después del ejercicio, siempre con supervisión profesional (Silbernagel, 2007).']
 ];
 
 var mountedRoots = new WeakMap();
@@ -1429,22 +2539,19 @@ function capitalize(text) {
 
 function buildEvidenceHtml(h) {
   var references = '';
-  for (var i = 0; i < EVIDENCE.length; i += 1) {
+  var i;
+  for (i = 0; i < EVIDENCE.length; i += 1) {
     references += '<li><a href="' + h(EVIDENCE[i].url) + '" target="_blank" rel="noopener noreferrer">' + h(EVIDENCE[i].text) + '</a></li>';
+  }
+  var map = '';
+  for (i = 0; i < EVIDENCE_MAP.length; i += 1) {
+    map += '<li><strong>' + h(EVIDENCE_MAP[i][0]) + ':</strong> ' + h(EVIDENCE_MAP[i][1]) + '</li>';
   }
   return '<details class="card tr-evidence" id="tr-evidence">' +
     '<summary><span>Evidencia y criterios</span><span class="tr-chip">' + EVIDENCE.length + ' fuentes</span></summary>' +
     '<div class="tr-evidence-body">' +
-      '<p>El plan combina fuerza general, prehab de isquios y aductores, y activación neuromuscular. No es una pauta médica ni un programa de rehabilitación.</p>' +
-      '<ul class="tr-evidence-map">' +
-        '<li><strong>Isquios:</strong> el curl nórdico reduce aproximadamente a la mitad las lesiones de isquios en el metaanálisis de van Dyk.</li>' +
-        '<li><strong>Aductores:</strong> el Copenhagen se asoció a menos problemas de ingle en fútbol masculino (Harøy).</li>' +
-        '<li><strong>Calentamiento:</strong> los programas neuromusculares tipo FIFA 11+ reducen lesiones en fútbol (Sadigursky).</li>' +
-        '<li><strong>Carga:</strong> evitar picos bruscos y respetar la recuperación importa (Soligard).</li>' +
-        '<li><strong>Autorregulación:</strong> RPE y RIR ayudan a ajustar el esfuerzo del día (Zourdos; ACSM).</li>' +
-        '<li><strong>Vuelta:</strong> la vuelta al deporte debe ser gradual y con criterios, no solo por tiempo (Ardern).</li>' +
-        '<li><strong>Dolor:</strong> en tendinopatías se monitoriza durante y 24 h después para ajustar carga, con supervisión (Silbernagel).</li>' +
-      '</ul>' +
+      '<p>El plan combina fuerza general, prehab de isquios y aductores, y activación neuromuscular. Los estudios citados evalúan programas completos en poblaciones concretas: no prometen que un ejercicio evite una lesión. No es una pauta médica ni un programa de rehabilitación.</p>' +
+      '<ul class="tr-evidence-map">' + map + '</ul>' +
       '<ol class="tr-refs">' + references + '</ol>' +
       '<p class="tr-disclaimer">Material educativo. No sustituye una valoración médica o de fisioterapia. Ante dolor agudo, hinchazón, inestabilidad o dolor que empeora 24 h después, para y consulta.</p>' +
     '</div>' +
@@ -1468,12 +2575,21 @@ export function mount(root, ctx) {
   var phase = day ? resolvePhase(training, date) : null;
   var plan = null;
   var previousByExercise = {};
+  var historyCache = {};
+  var announcedRecords = {};
+  var lastAdvice = '';
   var controller = typeof AbortController === 'function' ? new AbortController() : null;
   var listenerOptions = controller ? { signal: controller.signal } : undefined;
   var saveTimer = null;
-  var saveVersion = 0;
   var dirty = false;
+  var saveVersion = 0;
   var disposed = false;
+  var rest = null;
+  var restTimer = null;
+  var restHideTimer = null;
+  var audioContext = null;
+  var announceQueue = [];
+  var announceTimer = null;
   var api;
 
   function setStatus(text, isError) {
@@ -1483,9 +2599,17 @@ export function mount(root, ctx) {
     status.classList.toggle('is-error', Boolean(isError));
   }
 
+  /** Los avisos de un mismo instante se juntan en uno solo para que ninguno pise al otro. */
   function announce(text) {
-    var region = root.querySelector('#tr-announce');
-    if (region) region.textContent = text;
+    announceQueue.push(text);
+    if (announceTimer) return;
+    announceTimer = setTimeout(function () {
+      announceTimer = null;
+      var messages = announceQueue.join(' ');
+      announceQueue = [];
+      var region = root.querySelector('#tr-announce');
+      if (region && !disposed) region.textContent = messages;
+    }, 0);
   }
 
   function notify() {
@@ -1567,6 +2691,175 @@ export function mount(root, ctx) {
     }
   }
 
+  /* Cronómetro de descanso ------------------------------------------------------
+   * Se calcula con la hora (Date.now) y no contando ticks: sigue siendo exacto si el
+   * navegador frena los temporizadores o si la pantalla se apaga y se vuelve a la app.
+   */
+  function soundEnabled() {
+    return training.settings.restSound !== false;
+  }
+
+  /** El navegador solo permite sonido tras un gesto del usuario: se prepara en la primera pulsación o tecla. */
+  function unlockAudio() {
+    if (!audioContext && typeof window !== 'undefined') {
+      var Constructor = window.AudioContext || window.webkitAudioContext;
+      if (Constructor) {
+        try {
+          audioContext = new Constructor();
+        } catch (error) {
+          audioContext = null;
+        }
+      }
+    }
+    if (audioContext && audioContext.state === 'suspended' && typeof audioContext.resume === 'function') {
+      try {
+        audioContext.resume();
+      } catch (error) {
+        // Sin sonido.
+      }
+    }
+  }
+
+  function playBeep() {
+    if (!soundEnabled() || !audioContext) return;
+    try {
+      if (audioContext.state === 'suspended' && typeof audioContext.resume === 'function') audioContext.resume();
+      var start = audioContext.currentTime;
+      for (var i = 0; i < 3; i += 1) {
+        var oscillator = audioContext.createOscillator();
+        var gain = audioContext.createGain();
+        var at = start + i * 0.3;
+        oscillator.type = 'sine';
+        oscillator.frequency.value = 880;
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(0.25, at + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
+        oscillator.connect(gain);
+        gain.connect(audioContext.destination);
+        oscillator.start(at);
+        oscillator.stop(at + 0.25);
+      }
+    } catch (error) {
+      // El aviso sonoro es opcional: el visual y el anuncio siguen funcionando.
+    }
+  }
+
+  function vibrate() {
+    try {
+      if (soundEnabled() && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate([180, 90, 180]);
+    } catch (error) {
+      // Sin vibración.
+    }
+  }
+
+  function stopRestTimers() {
+    if (restTimer) {
+      clearInterval(restTimer);
+      restTimer = null;
+    }
+    if (restHideTimer) {
+      clearTimeout(restHideTimer);
+      restHideTimer = null;
+    }
+  }
+
+  function paintRest() {
+    var bar = root.querySelector('#tr-rest');
+    var section = root.querySelector('.training');
+    if (!bar) return;
+    if (!rest) {
+      bar.hidden = true;
+      if (section) section.classList.remove('has-rest');
+      return;
+    }
+    var remaining = rest.finished ? 0 : restRemainingSeconds(rest.endAt, Date.now());
+    var total = Math.max(rest.total, remaining, 1);
+    var label = bar.querySelector('#tr-rest-label');
+    var time = bar.querySelector('#tr-rest-time');
+    var fill = bar.querySelector('#tr-rest-fill');
+    var labelText = (rest.finished ? 'Descanso terminado · ' : 'Descanso · ') + rest.name;
+    var timeText = formatClock(remaining);
+    if (label && label.textContent !== labelText) label.textContent = labelText;
+    if (time && time.textContent !== timeText) time.textContent = timeText;
+    if (fill) fill.style.width = Math.round(((total - remaining) / total) * 100) + '%';
+    bar.classList.toggle('is-finished', rest.finished);
+    bar.hidden = false;
+    if (section) section.classList.add('has-rest');
+  }
+
+  function hideRest() {
+    stopRestTimers();
+    rest = null;
+    paintRest();
+  }
+
+  function finishRest() {
+    if (!rest || rest.finished) return;
+    var late = Date.now() - rest.endAt > 2000;
+    rest.finished = true;
+    if (restTimer) {
+      clearInterval(restTimer);
+      restTimer = null;
+    }
+    paintRest();
+    announce('Descanso terminado. Ya puedes hacer la siguiente serie.');
+    if (!late) {
+      playBeep();
+      vibrate();
+    }
+    restHideTimer = setTimeout(hideRest, 12000);
+  }
+
+  function tickRest() {
+    if (!rest || rest.finished) return;
+    if (root.isConnected === false) {
+      hideRest();
+      return;
+    }
+    if (restRemainingSeconds(rest.endAt, Date.now()) <= 0) finishRest();
+    else paintRest();
+  }
+
+  function startRest(name, seconds) {
+    var total = Math.round(seconds);
+    if (!(total > 0) || disposed) return;
+    stopRestTimers();
+    rest = { endAt: Date.now() + total * 1000, total: total, name: name, finished: false };
+    restTimer = setInterval(tickRest, 250);
+    paintRest();
+    announce('Descanso de ' + restText(total) + ' iniciado.');
+  }
+
+  function adjustRest(delta) {
+    if (!rest || rest.finished) return;
+    rest.endAt += delta * 1000;
+    rest.total = Math.max(1, rest.total + delta);
+    if (restRemainingSeconds(rest.endAt, Date.now()) <= 0) finishRest();
+    else paintRest();
+  }
+
+  function restBarHtml() {
+    return '<div class="tr-rest" id="tr-rest" role="group" aria-label="Cronómetro de descanso" hidden>' +
+      '<div class="tr-rest-main">' +
+        '<p class="tr-rest-label" id="tr-rest-label"></p>' +
+        '<p class="tr-rest-time" id="tr-rest-time" role="timer" aria-live="off">0:00</p>' +
+        '<div class="tr-rest-track" aria-hidden="true"><span id="tr-rest-fill"></span></div>' +
+      '</div>' +
+      '<div class="tr-rest-actions">' +
+        '<button type="button" class="btn tr-rest-btn" data-rest="-15" aria-label="Restar 15 segundos">−15 s</button>' +
+        '<button type="button" class="btn tr-rest-btn" data-rest="15" aria-label="Sumar 15 segundos">+15 s</button>' +
+        '<button type="button" class="btn tr-rest-btn" data-rest="skip">Saltar</button>' +
+      '</div>' +
+      '<label class="tr-rest-sound" for="tr-rest-sound"><input type="checkbox" id="tr-rest-sound"' + (soundEnabled() ? ' checked' : '') + '><span>Sonido al terminar</span></label>' +
+    '</div>';
+  }
+
+  function maybeStartRest(exerciseId) {
+    var item = plan.byId[exerciseId];
+    if (!item || !(item.exercise.restSec > 0)) return;
+    startRest(exerciseState(item).exercise.name, item.exercise.restSec);
+  }
+
   /** Estado del ejercicio en la fecha: variante elegida, ejercicio efectivo y series de esa variante. */
   function exerciseState(item) {
     var log = getExerciseLog(training, date, item.exercise.id);
@@ -1604,6 +2897,77 @@ export function mount(root, ctx) {
     });
   }
 
+  /* Historial y récords: siempre dentro de la misma variante y solo con fechas anteriores. */
+  function historyFor(item, state) {
+    var cacheKey = item.exercise.id + '|' + state.key;
+    var entry = historyCache[cacheKey];
+    if (!entry) {
+      var sessions = variantSessions(training, item.exercise.id, state.key, date);
+      entry = { sessions: sessions, bests: historyBests(state.exercise, sessions) };
+      historyCache[cacheKey] = entry;
+    }
+    return entry;
+  }
+
+  function recordCheckFor(item, state) {
+    return recordCheck(state.exercise, historyFor(item, state).bests, state.sets);
+  }
+
+  function recordHtml(item, state) {
+    var check = recordCheckFor(item, state);
+    if (!check.summary.length) return '';
+    return '<span class="tr-pr-badge">Nuevo récord</span> <span class="tr-pr-text">' + h(recordSummaryText(state.exercise, check.summary)) + '</span>';
+  }
+
+  /** Anuncia solo los récords que mejoran lo ya anunciado; con silent solo toma nota del punto de partida. */
+  function trackRecords(item, state, silent) {
+    var check = recordCheckFor(item, state);
+    var messages = [];
+    for (var i = 0; i < check.summary.length; i += 1) {
+      var entry = check.summary[i];
+      var id = item.exercise.id + '|' + state.key + '|' + entry.kind;
+      if (announcedRecords[id] === undefined || entry.value > announcedRecords[id]) {
+        announcedRecords[id] = entry.value;
+        messages.push(RECORD_LABEL[entry.kind] + ': ' + recordValueText(state.exercise, entry.kind, entry.value));
+      }
+    }
+    if (messages.length && !silent) announce('Nuevo récord en ' + state.exercise.name + '. ' + messages.join('. ') + '.');
+  }
+
+  function historyHtml(item, state) {
+    var exercise = state.exercise;
+    var info = historyFor(item, state);
+    var recent = recentSessions(exercise, info.sessions, HISTORY_SESSIONS);
+    var title = recent.length ? 'Historial (' + recent.length + (recent.length === 1 ? ' sesión)' : ' sesiones)') : 'Historial';
+    var body = '';
+    if (!recent.length) {
+      body = '<p class="tr-small muted">Todavía no hay sesiones anteriores de esta variante. Cuando las haya, verás aquí cómo evoluciona.</p>';
+    } else {
+      var kind = chartKindFor(exercise);
+      var points = [];
+      var i;
+      for (i = recent.length - 1; i >= 0; i -= 1) {
+        if (recent[i].value !== null) points.push({ date: recent[i].date, value: recent[i].value });
+      }
+      var trend = kind ? trendText(chartLabelFor(exercise, kind), ' ' + recordUnitFor(exercise, kind), points) : '';
+      if (points.length >= 2) {
+        body += '<figure class="tr-chart-fig">' + sparklineSvg(points, 'Gráfico: ' + trend) +
+          '<figcaption class="tr-small muted" aria-hidden="true">' + h(trend) + '</figcaption></figure>';
+      }
+      var withValue = kind === 'e1rm';
+      var rows = '';
+      for (i = 0; i < recent.length; i += 1) {
+        rows += '<tr><th scope="row">' + h(formatShortDate(recent[i].date)) + '</th><td>' + h(recent[i].best) + '</td><td>' + h(recent[i].work) + '</td>' +
+          (withValue ? '<td>' + (recent[i].value !== null ? h(formatKg(recent[i].value)) : '—') + '</td>' : '') + '</tr>';
+      }
+      body += '<table class="tr-hist-table"><caption class="tr-sr">Últimas ' + recent.length + (recent.length === 1 ? ' sesión' : ' sesiones') + ' de ' + h(exercise.name) + ', de la más reciente a la más antigua</caption>' +
+        '<thead><tr><th scope="col">Fecha</th><th scope="col">Mejor serie</th><th scope="col">Trabajo</th>' + (withValue ? '<th scope="col">1RM est.</th>' : '') + '</tr></thead>' +
+        '<tbody>' + rows + '</tbody></table>';
+      if (withValue) body += '<p class="tr-small muted">El 1RM estimado usa la fórmula de Epley (peso × (1 + repeticiones / 30)) y solo con series de hasta 12 repeticiones. Es una referencia, no una prueba de máximos.</p>';
+    }
+    return '<details class="tr-disclosure" data-history><summary>' + h(title) + '</summary><div class="tr-disclosure-body">' + body + '</div></details>';
+  }
+
   function summarize() {
     var plannedExercises = 0;
     var doneExercises = 0;
@@ -1621,7 +2985,7 @@ export function mount(root, ctx) {
       plannedExercises += 1;
       doneSets += Math.min(worked, item.target);
       if (worked > 0) doneExercises += 1;
-      if (state.stats.completeTarget && state.stats.allWithin && state.stats.allAtTop) ready.push(state.exercise.name);
+      if (!state.exercise.noRecord && state.stats.completeTarget && state.stats.allWithin && state.stats.allAtTop) ready.push(state.exercise.name);
     }
     var currentVolumes = variantVolumes(day, getDayLog(training, date));
     var plannedSets = plan.requiredSets;
@@ -1713,7 +3077,7 @@ export function mount(root, ctx) {
       body = firstStart
         ? 'Primeras sesiones: la vuelta sirve para calibrar, no para medirte. Usa una carga que te deje 3–4 repeticiones en reserva y no busques el fallo.'
         : phase.breakDays !== null
-          ? 'Tras una pausa, la tolerancia al esfuerzo tarda semanas en volver. Empieza con cargas que te dejen 3–4 repeticiones en reserva, normalmente entre el 50 y el 60 % de lo que movías, y no busques el fallo.'
+          ? 'Tras una pausa, la tolerancia al esfuerzo tarda semanas en volver. Empieza con cargas claramente por debajo de las de antes, que te dejen 3–4 repeticiones en reserva, y no busques el fallo.'
           : 'Has elegido la vuelta progresiva: sirve para calibrar, no para medirte. Usa una carga que te deje 3–4 repeticiones en reserva y no busques el fallo.';
       if (plan.returning) {
         extra = 'Sesión corta: ' + plan.requiredSets + ' series en ' + plan.requiredCount + ' ejercicios, unos ' + plan.minutes + ' min.';
@@ -1741,6 +3105,13 @@ export function mount(root, ctx) {
     '</div>';
   }
 
+  /** Aviso cuando hoy ya hay trabajo registrado con otro tipo de sesión: se suma al mismo día. */
+  function otherSessionNotice() {
+    var entry = getDayLog(training, date);
+    if (!entry || !DAYS[entry.day] || entry.day === dayKey || !entryHasWork(entry)) return '';
+    return '<p class="tr-notice" role="note"><strong>Ya hay trabajo registrado hoy como «' + h(DAYS[entry.day].label) + '».</strong> Lo que anotes aquí se suma al mismo día y cuenta en el resumen del día.</p>';
+  }
+
   function warmupHtml() {
     var items = '';
     for (var i = 0; i < day.warmup.length; i += 1) {
@@ -1754,7 +3125,7 @@ export function mount(root, ctx) {
       ramp = 'Vuelta progresiva: haz 3 aproximaciones (barra, 50 %, 70 %) y empieza la primera serie con una carga ligera, no con la de antes de la pausa. ' + ramp;
     }
     var rampHtml = ramp ? '<div class="tr-callout"><strong>Series de aproximación</strong><p>' + h(ramp) + '</p></div>' : '';
-    return '<section class="card tr-block" aria-labelledby="tr-warmup-title">' +
+    return '<section class="card tr-block">' +
       '<div class="tr-block-head"><div><p class="eyebrow">Paso 1</p><h3 id="tr-warmup-title">' + h(day.warmupTitle) + '</h3></div>' +
       (day.warmupDuration ? '<span class="tr-chip">' + h(day.warmupDuration) + '</span>' : '') + '</div>' +
       '<ol class="tr-warmup">' + items + '</ol>' + rampHtml +
@@ -1807,7 +3178,7 @@ export function mount(root, ctx) {
     for (var i = 0; i < exercise.variants.length; i += 1) {
       var spec = exercise.variants[i];
       var id = groupName + '-' + spec.key;
-      var description = spec.isBase ? 'Ejercicio principal del plan.' : spec.description.charAt(0).toUpperCase() + spec.description.slice(1);
+      var description = spec.isBase ? 'Ejercicio principal del plan.' : capitalize(spec.description);
       options += '<li class="tr-variant-option">' +
         '<input type="radio" class="tr-variant-radio" id="' + h(id) + '" name="' + h(groupName) + '" value="' + h(spec.key) + '" data-variant-choice="' + h(spec.key) + '"' + (spec.key === state.key ? ' checked' : '') + ' aria-describedby="' + h(id) + '-meta">' +
         '<label for="' + h(id) + '"><strong>' + h(spec.name) + '</strong> <span class="tr-variant-desc">' + h(description) + '</span></label>' +
@@ -1835,13 +3206,15 @@ export function mount(root, ctx) {
     if (!isVariant && base.note) notes += '<p class="tr-ex-note"><strong>Ojo:</strong> ' + h(base.note) + '</p>';
     if (!isVariant && plan.returning && base.retNote) notes += '<p class="tr-ex-note"><strong>Vuelta progresiva:</strong> ' + h(base.retNote) + '</p>';
     var cues = '';
-    for (var j = 0; j < base.cues.length; j += 1) cues += '<li>' + h(base.cues[j]) + '</li>';
-    var variantIntro = isVariant ?
-      '<p class="tr-why"><strong>' + h(exercise.name) + ':</strong> ' + h(findVariant(base, state.key).description) + '</p>' +
-      '<p class="tr-small muted">Las pautas siguientes son las de «' + h(base.name) + '» y sirven como referencia general.</p>' : '';
+    for (var j = 0; j < exercise.cues.length; j += 1) cues += '<li>' + h(exercise.cues[j]) + '</li>';
+    var variantIntro = '';
+    if (isVariant) {
+      variantIntro = '<p class="tr-why"><strong>' + h(exercise.name) + ':</strong> ' + h(findVariant(base, state.key).description) + '</p>' +
+        (exercise.ownTechnique ? '' : '<p class="tr-small muted">Las pautas siguientes son las de «' + h(base.name) + '» y sirven como referencia general.</p>');
+    }
     var optional = item.accessory || base.optional || day.optional;
     return '<article class="card tr-ex" data-ex="' + h(base.id) + '" data-variant="' + h(state.key) + '">' +
-      '<div class="tr-ex-head"><div class="tr-ex-title-wrap"><h5 class="tr-ex-title">' + h(exercise.name) + '</h5>' +
+      '<div class="tr-ex-head"><div class="tr-ex-title-wrap"><h4 class="tr-ex-title">' + h(exercise.name) + '</h4>' +
         (isVariant ? '<p class="tr-ex-target tr-ex-variant">Variante de «' + h(base.name) + '»</p>' : '') +
         '<p class="tr-ex-target">' + h(base.target) + '</p></div>' +
         '<div class="tr-presbox"><strong>' + item.target + ' × ' + h(repsRange(exercise)) + '</strong><span>' + h(unitText(exercise)) + (exercise.sided ? ' · por lado' : '') + '</span></div>' +
@@ -1852,13 +3225,15 @@ export function mount(root, ctx) {
       notes +
       '<div class="tr-sets">' + rows + '</div>' +
       '<div class="tr-ex-feedback" data-feedback>' + feedbackFor(item, state) + '</div>' +
+      '<p class="tr-pr" data-pr>' + recordHtml(item, state) + '</p>' +
       keptNoteHtml(base, state) +
       '<details class="tr-disclosure"><summary>Técnica y por qué</summary><div class="tr-disclosure-body">' +
         exercisePhotos(exercise.name) + variantIntro +
-        '<p class="tr-why">' + h(base.why) + '</p>' +
+        '<p class="tr-why">' + h(exercise.why) + '</p>' +
         '<ul class="tr-cues">' + cues + '</ul>' +
-        '<p class="tr-basis">Referencia: ' + h(base.basis) + '</p>' +
+        '<p class="tr-basis">Referencia: ' + h(exercise.basis) + '</p>' +
       '</div></details>' +
+      historyHtml(item, state) +
       variantsHtml(base, state) +
     '</article>';
   }
@@ -1866,27 +3241,92 @@ export function mount(root, ctx) {
   function exerciseListHtml() {
     var html = '<div class="tr-ex-list">';
     var lastGroup = null;
+    var opened = false;
+    var counter = 0;
     for (var i = 0; i < plan.items.length; i += 1) {
       var item = plan.items[i];
       var group = item.accessory ? '__accesorios' : item.exercise.group;
       if (group && group !== lastGroup) {
+        if (opened) html += '</div>';
+        counter += 1;
+        var titleId = 'tr-group-' + counter;
+        html += '<div class="tr-group" role="group" aria-labelledby="' + titleId + '">';
         if (item.accessory) {
-          html += '<h4 class="tr-group-title">Accesorios opcionales</h4>' +
+          html += '<p class="tr-group-title" id="' + titleId + '">Accesorios opcionales</p>' +
             '<p class="tr-hint">Solo si te encuentras bien al terminar lo principal. Puedes omitirlos: la sesión cuenta como completa sin ellos.</p>';
         } else {
-          html += '<h4 class="tr-group-title">' + h(group) + '</h4>';
+          html += '<p class="tr-group-title" id="' + titleId + '">' + h(group) + '</p>';
         }
+        opened = true;
         lastGroup = group;
       }
       html += exerciseHtml(item);
     }
+    if (opened) html += '</div>';
     return html + '</div>';
+  }
+
+  /* Cierre de la sesión: RPE y notas ------------------------------------------------ */
+  function rpeText(rpe) {
+    return rpe === null ? 'Sin valorar: 1 es muy suave y 10 es el máximo esfuerzo posible.' : 'Esfuerzo de la sesión: ' + rpe + ' de 10 · ' + RPE_SCALE[rpe] + '.';
+  }
+
+  function adviceHtml() {
+    var entry = getDayLog(training, date);
+    var advice = entry ? closeAdvice(entry.rpe, entry.notes) : [];
+    var html = '';
+    for (var i = 0; i < advice.length; i += 1) html += '<p class="tr-advice-item">' + h(advice[i].text) + '</p>';
+    return html;
+  }
+
+  function closeHtml() {
+    var entry = getDayLog(training, date);
+    var rpe = entry ? normalizeRpe(entry.rpe) : null;
+    var notes = entry ? normalizeNotes(entry.notes) : '';
+    var scale = '';
+    for (var n = 1; n <= 10; n += 1) {
+      scale += '<span class="tr-rpe-opt"><input type="radio" class="tr-rpe-radio" name="tr-rpe" id="tr-rpe-' + n + '" value="' + n + '"' + (rpe === n ? ' checked' : '') + '>' +
+        '<label for="tr-rpe-' + n + '"><span aria-hidden="true">' + n + '</span><span class="tr-sr">' + n + ' de 10, ' + h(RPE_SCALE[n]) + '</span></label></span>';
+    }
+    return '<section class="card tr-block tr-close" id="tr-close">' +
+      '<div class="tr-block-head"><div><p class="eyebrow">Paso 3</p><h3 id="tr-close-title">Cierra la sesión</h3></div></div>' +
+      '<fieldset class="tr-rpe">' +
+        '<legend>Esfuerzo percibido de la sesión (RPE, de 1 a 10)</legend>' +
+        '<div class="tr-rpe-scale">' + scale + '</div>' +
+        '<p class="tr-small" id="tr-rpe-text" role="status" aria-live="polite">' + h(rpeText(rpe)) + '</p>' +
+        '<button type="button" class="btn tr-rpe-clear" data-rpe-clear>Quitar la valoración</button>' +
+      '</fieldset>' +
+      '<div class="tr-notes">' +
+        '<label class="tr-field-label" for="tr-notes">Notas de la sesión (opcional)</label>' +
+        '<textarea class="tr-textarea" id="tr-notes" rows="3" maxlength="' + NOTES_MAX + '" aria-describedby="tr-notes-help tr-notes-count">\n' + h(notes) + '</textarea>' +
+        '<p class="tr-small muted" id="tr-notes-help">Cómo te has sentido, molestias, qué ajustar la próxima vez.</p>' +
+        '<p class="tr-small muted" id="tr-notes-count">' + notes.length + ' de ' + NOTES_MAX + ' caracteres</p>' +
+      '</div>' +
+      '<div class="tr-advice" id="tr-advice" role="status" aria-live="polite">' + adviceHtml() + '</div>' +
+    '</section>';
+  }
+
+  function refreshClose() {
+    var entry = getDayLog(training, date);
+    var rpe = entry ? normalizeRpe(entry.rpe) : null;
+    var text = root.querySelector('#tr-rpe-text');
+    if (text) text.textContent = rpeText(rpe);
+    var count = root.querySelector('#tr-notes-count');
+    if (count) count.textContent = (entry ? normalizeNotes(entry.notes).length : 0) + ' de ' + NOTES_MAX + ' caracteres';
+    var advice = root.querySelector('#tr-advice');
+    var html = adviceHtml();
+    if (advice && html !== lastAdvice) {
+      advice.innerHTML = html;
+      lastAdvice = html;
+    }
+    var tools = root.querySelector('#tr-tools');
+    if (tools && Boolean(tools.firstElementChild) !== hasAnyLogData()) tools.innerHTML = toolsHtml();
   }
 
   function finishHtml() {
     var items = '';
     for (var i = 0; i < day.finish.length; i += 1) items += '<li>' + h(day.finish[i]) + '</li>';
-    return '<section class="card tr-block" aria-labelledby="tr-finish-title">' +
+    return '<section class="card tr-block">' +
       '<div class="tr-block-head"><div><p class="eyebrow">Cierre</p><h3 id="tr-finish-title">Para terminar</h3></div></div>' +
       '<ul class="tr-finish">' + items + '</ul>' +
     '</section>';
@@ -1906,6 +3346,8 @@ export function mount(root, ctx) {
         '<div><dt>RIR</dt><dd>Repeticiones que dejas en reserva. 2–3 RIR significa que podrías hacer 2–3 más.</dd></div>' +
         '<div><dt>Por lado</dt><dd>Anota las mismas repeticiones en cada lado y empieza por la pierna más débil.</dd></div>' +
         '<div><dt>Antes</dt><dd>Última vez que hiciste ese mismo ejercicio. Cada variante tiene su propio historial.</dd></div>' +
+        '<div><dt>Récord</dt><dd>Mejor marca de un ejercicio y variante frente a tus sesiones anteriores. La primera vez que registras algo no cuenta como récord.</dd></div>' +
+        '<div><dt>Descanso</dt><dd>Al completar una serie arranca un cronómetro con el descanso recomendado; puedes ajustarlo o saltarlo.</dd></div>' +
       '</dl>');
     var safety = sideCard('Seguridad',
       '<p>Material educativo. No sustituye una valoración médica o de fisioterapia.</p>' +
@@ -1916,7 +3358,9 @@ export function mount(root, ctx) {
 
   function hasAnyLogData() {
     var entry = getDayLog(training, date);
-    if (!entry || !isPlainObject(entry.exercises)) return false;
+    if (!entry) return false;
+    if (normalizeRpe(entry.rpe) !== null || normalizeNotes(entry.notes).trim()) return true;
+    if (!isPlainObject(entry.exercises)) return false;
     var ids = Object.keys(entry.exercises);
     for (var i = 0; i < ids.length; i += 1) {
       var log = entry.exercises[ids[i]];
@@ -1929,7 +3373,7 @@ export function mount(root, ctx) {
   function toolsHtml() {
     if (!hasAnyLogData()) return '';
     return '<details class="tr-data-tools"><summary>Datos de este día</summary>' +
-      '<p>Puedes borrar los registros de esta fecha, incluidas las variantes elegidas. El resto del historial se mantiene.</p>' +
+      '<p>Puedes borrar los registros de esta fecha: series, variantes elegidas, esfuerzo percibido y notas. El resto del historial se mantiene.</p>' +
       '<button type="button" class="btn tr-btn-danger" data-reset>Borrar el registro de este día</button>' +
     '</details>';
   }
@@ -1951,8 +3395,8 @@ export function mount(root, ctx) {
       options += '<option value="' + key + '"' + (training.settings.phase === key ? ' selected' : '') + '>' + PHASE_LABELS[key] + '</option>';
     }
     var optionalNote = day.optional ? '<p class="tr-optional-note"><strong>Bloque opcional.</strong> Si hoy no te mueves, también está bien: el descanso forma parte del plan.</p>' : '';
-    return '<section class="training" data-training-day="' + h(dayKey) + '" aria-labelledby="tr-title">' +
-      '<header class="tr-header">' +
+    return '<div class="training" data-training-day="' + h(dayKey) + '">' +
+      '<div class="tr-header">' +
         '<div class="tr-heading">' +
           '<p class="eyebrow">Entrenamiento · ' + h(formatLongDate(date)) + '</p>' +
           '<h2 class="tr-title" id="tr-title" tabindex="-1">' + h(day.label) + '</h2>' +
@@ -1964,27 +3408,30 @@ export function mount(root, ctx) {
           '<select class="tr-select" id="tr-phase" aria-describedby="tr-phase-help">' + options + '</select>' +
           '<p class="tr-small muted" id="tr-phase-help">' + h(phase.manual ? 'Elegida manualmente.' : 'Automática: ' + phase.reason) + ' <a href="#tr-evidence">Criterios</a></p>' +
         '</div>' +
-      '</header>' +
+      '</div>' +
+      otherSessionNotice() +
       phaseBannerHtml() +
       '<div class="tr-layout"><div class="tr-main">' +
         warmupHtml() +
-        '<section class="card tr-block" id="tr-work" aria-labelledby="tr-work-title">' +
+        '<section class="card tr-block" id="tr-work">' +
           '<div class="tr-block-head"><div><p class="eyebrow">Paso 2</p><h3 id="tr-work-title">Trabajo principal</h3></div><span class="tr-chip" id="tr-work-chip">' + snapshot.doneExercises + ' de ' + snapshot.plannedExercises + ' ejercicios</span></div>' +
           '<div class="tr-progress-row"><div class="tr-progress" id="tr-progressbar" role="progressbar" aria-label="Series registradas" aria-describedby="tr-progress-text" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + snapshot.pct + '"><span id="tr-progress-fill" style="width:' + snapshot.pct + '%"></span></div>' +
             '<p class="tr-small" id="tr-progress-text">' + snapshot.doneSets + ' de ' + snapshot.plannedSets + ' series registradas</p></div>' +
           '<p class="tr-hint">Anota el peso y las repeticiones de cada serie. Se guarda automáticamente en este dispositivo; puedes editar o borrar un valor en cualquier momento.</p>' +
           optionalNote + exerciseListHtml() +
         '</section>' +
-        '<section class="card tr-block" aria-labelledby="tr-summary-title">' +
+        '<section class="card tr-block">' +
           '<div class="tr-block-head"><div><p class="eyebrow">Análisis</p><h3 id="tr-summary-title">Tu sesión, con datos</h3></div><span class="tr-chip">Se actualiza al registrar</span></div>' +
           '<div id="tr-summary-content">' + summaryContent(snapshot) + '</div><div id="tr-tools">' + toolsHtml() + '</div>' +
         '</section>' +
+        closeHtml() +
         finishHtml() +
         buildEvidenceHtml(h) +
       '</div>' + asideHtml() + '</div>' +
       '<p class="tr-save" id="tr-save" role="status" aria-live="polite">Los cambios se guardan automáticamente.</p>' +
       '<p class="tr-sr" id="tr-announce" role="status" aria-live="polite"></p>' +
-    '</section>';
+      restBarHtml() +
+    '</div>';
   }
 
   function updateSummaryParts(snapshot) {
@@ -2003,7 +3450,7 @@ export function mount(root, ctx) {
     if (tools && Boolean(tools.firstElementChild) !== hasAnyLogData()) tools.innerHTML = toolsHtml();
   }
 
-  function updateLive() {
+  function updateLive(silent) {
     updateSummaryParts(summarize());
     var cards = root.querySelectorAll('.tr-ex');
     for (var i = 0; i < cards.length; i += 1) {
@@ -2013,6 +3460,15 @@ export function mount(root, ctx) {
       var state = exerciseState(item);
       var feedback = card.querySelector('[data-feedback]');
       if (feedback) feedback.innerHTML = feedbackFor(item, state);
+      var badge = card.querySelector('[data-pr]');
+      if (badge) {
+        var markup = recordHtml(item, state);
+        if (badge.getAttribute('data-sig') !== markup) {
+          badge.innerHTML = markup;
+          badge.setAttribute('data-sig', markup);
+        }
+      }
+      trackRecords(item, state, silent);
       var rows = card.querySelectorAll('.tr-set');
       for (var j = 0; j < rows.length; j += 1) {
         var row = rows[j];
@@ -2030,8 +3486,12 @@ export function mount(root, ctx) {
     phase = resolvePhase(training, date);
     plan = buildPlan(day, dayKey, phase);
     previousByExercise = computePrevious();
+    historyCache = {};
+    announcedRecords = {};
     root.innerHTML = viewHtml();
-    updateLive();
+    lastAdvice = adviceHtml();
+    updateLive(true);
+    paintRest();
     if (options && options.focusPhase) {
       var select = root.querySelector('#tr-phase');
       if (select) select.focus();
@@ -2068,9 +3528,29 @@ export function mount(root, ctx) {
     return Math.round(value * 100) / 100;
   }
 
+  function setIsDone(exerciseId, key, index) {
+    var sets = getVariantSets(getExerciseLog(training, date, exerciseId), key);
+    return isSetDone(sets[index] || null);
+  }
+
+  function handleNotesInput(textarea) {
+    var entry = ensureDayLog(training, date, dayKey);
+    var text = normalizeNotes(textarea.value);
+    if (text.trim()) entry.notes = text;
+    else delete entry.notes;
+    entry.updatedAt = new Date().toISOString();
+    dirty = true;
+    refreshClose();
+    queueSave();
+  }
+
   function handleInput(event) {
     var input = event.target;
     if (!input || !input.getAttribute) return;
+    if (input.id === 'tr-notes') {
+      handleNotesInput(input);
+      return;
+    }
     var field = input.getAttribute('data-field');
     if (field !== 'weight' && field !== 'reps') return;
     var card = input.closest('.tr-ex');
@@ -2082,10 +3562,12 @@ export function mount(root, ctx) {
     var value = parseEntryValue(input.value, field);
     if (field === 'weight' && value !== null && value > 999) value = 999;
     if (field === 'reps' && value !== null && value > 9999) value = 9999;
+    var wasDone = setIsDone(exerciseId, key, setIndex);
     writeSet(training, date, dayKey, exerciseId, key, setIndex, field === 'weight' ? value : undefined, field === 'reps' ? value : undefined);
     dirty = true;
     updateLive();
     queueSave();
+    if (field === 'reps' && !wasDone && setIsDone(exerciseId, key, setIndex)) maybeStartRest(exerciseId);
   }
 
   function handleVariantChange(input) {
@@ -2101,9 +3583,20 @@ export function mount(root, ctx) {
     writeVariant(training, date, dayKey, exerciseId, key);
     previousByExercise[exerciseId] = previousFor(item, key);
     renderCard(exerciseId, key);
-    updateLive();
+    updateLive(true);
     announce('Ejercicio elegido: ' + findVariant(item.exercise, key).name + '.');
     dirty = true;
+    persist();
+  }
+
+  function setRpe(value) {
+    var rpe = normalizeRpe(value);
+    var entry = ensureDayLog(training, date, dayKey);
+    if (rpe === null) delete entry.rpe;
+    else entry.rpe = rpe;
+    entry.updatedAt = new Date().toISOString();
+    dirty = true;
+    refreshClose();
     persist();
   }
 
@@ -2112,6 +3605,16 @@ export function mount(root, ctx) {
     if (!select) return;
     if (select.getAttribute && select.hasAttribute('data-variant-choice')) {
       handleVariantChange(select);
+      return;
+    }
+    if (select.name === 'tr-rpe') {
+      setRpe(select.value);
+      return;
+    }
+    if (select.id === 'tr-rest-sound') {
+      training.settings.restSound = Boolean(select.checked);
+      dirty = true;
+      persist();
       return;
     }
     if (select.id !== 'tr-phase') return;
@@ -2127,11 +3630,24 @@ export function mount(root, ctx) {
     if (!target || !target.closest) return;
     var button = target.closest('button');
     if (!button) return;
+    if (button.hasAttribute('data-rest')) {
+      var action = button.getAttribute('data-rest');
+      if (action === 'skip') hideRest();
+      else adjustRest(Number(action) || 0);
+      return;
+    }
+    if (button.hasAttribute('data-rpe-clear')) {
+      var radios = root.querySelectorAll('input[name="tr-rpe"]');
+      for (var r = 0; r < radios.length; r += 1) radios[r].checked = false;
+      setRpe(null);
+      return;
+    }
     if (button.hasAttribute('data-reset')) {
-      var message = '¿Borrar los registros de este día, incluidas las variantes elegidas? Esta acción no se puede deshacer.';
+      var message = '¿Borrar los registros de este día (series, variantes elegidas, esfuerzo percibido y notas)? Esta acción no se puede deshacer.';
       if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(message)) return;
       delete training.logs[date];
       dirty = true;
+      hideRest();
       render();
       persist();
       setStatus('Registro de este día borrado.');
@@ -2150,6 +3666,7 @@ export function mount(root, ctx) {
     if (!previousSet || !isSetDone(previousSet)) return;
     var weight = numberOrNull(previousSet.weight);
     var reps = numberOrNull(previousSet.reps);
+    var wasDone = setIsDone(exerciseId, key, index);
     writeSet(training, date, dayKey, exerciseId, key, index, weight, reps);
     var weightInput = card.querySelector('input[data-field="weight"][data-set="' + index + '"]');
     var repsInput = card.querySelector('input[data-field="reps"][data-set="' + index + '"]');
@@ -2158,22 +3675,34 @@ export function mount(root, ctx) {
     dirty = true;
     updateLive();
     queueSave();
+    if (!wasDone) maybeStartRest(exerciseId);
+  }
+
+  function isSetField(target) {
+    if (!target || !target.getAttribute) return false;
+    var field = target.getAttribute('data-field');
+    return field === 'weight' || field === 'reps';
   }
 
   function handleKeydown(event) {
+    unlockAudio();
     if (event.key !== 'Enter') return;
-    var target = event.target;
-    if (!target || !target.getAttribute) return;
-    if (target.getAttribute('data-field') !== 'weight' && target.getAttribute('data-field') !== 'reps') return;
+    if (!isSetField(event.target)) return;
     event.preventDefault();
-    target.blur();
+    event.target.blur();
   }
 
   function handleFocusOut(event) {
     var target = event.target;
-    if (!target || !target.getAttribute) return;
-    if (target.getAttribute('data-field') !== 'weight' && target.getAttribute('data-field') !== 'reps') return;
-    flushSave();
+    if (isSetField(target) || (target && target.id === 'tr-notes')) flushSave();
+  }
+
+  function handleVisibility() {
+    if (typeof doc.visibilityState === 'string' && doc.visibilityState === 'hidden') {
+      saveImmediately();
+      return;
+    }
+    tickRest();
   }
 
   function destroy() {
@@ -2184,6 +3713,16 @@ export function mount(root, ctx) {
     }
     saveImmediately();
     disposed = true;
+    stopRestTimers();
+    if (announceTimer) {
+      clearTimeout(announceTimer);
+      announceTimer = null;
+    }
+    rest = null;
+    if (audioContext && typeof audioContext.close === 'function') {
+      try { audioContext.close(); } catch (error) { /* ya cerrado */ }
+    }
+    audioContext = null;
     if (controller) controller.abort();
     var section = root.querySelector('.training');
     if (section && section.parentNode === root) root.removeChild(section);
@@ -2197,7 +3736,7 @@ export function mount(root, ctx) {
   };
 
   if (!day) {
-    root.innerHTML = '<section class="training" aria-labelledby="tr-title"><div class="card tr-block"><p class="eyebrow">Entrenamiento</p><h2 class="tr-title" id="tr-title" tabindex="-1">Día no reconocido</h2><p class="muted">No hay una rutina para el día indicado. Usa uno de los días del plan.</p></div></section>';
+    root.innerHTML = '<div class="training"><div class="card tr-block"><p class="eyebrow">Entrenamiento</p><h2 class="tr-title" id="tr-title" tabindex="-1">Día no reconocido</h2><p class="muted">No hay una rutina para el día indicado. Usa uno de los días del plan.</p></div></div>';
     mountedRoots.set(root, api);
     return api;
   }
@@ -2206,32 +3745,69 @@ export function mount(root, ctx) {
   root.addEventListener('change', handleChange, listenerOptions);
   root.addEventListener('click', handleClick, listenerOptions);
   root.addEventListener('keydown', handleKeydown, listenerOptions);
+  root.addEventListener('pointerdown', unlockAudio, listenerOptions);
   root.addEventListener('focusout', handleFocusOut, listenerOptions);
   if (typeof window !== 'undefined') window.addEventListener('pagehide', saveImmediately, listenerOptions);
+  if (doc.addEventListener) doc.addEventListener('visibilitychange', handleVisibility, listenerOptions);
 
   render();
   mountedRoots.set(root, api);
   return api;
 }
 
+/**
+ * Series hechas en la fecha: { sets, exercises }. Cuenta todo lo registrado en el día
+ * (el tipo de sesión con el que se anotó es irrelevante: el trabajo hecho es trabajo hecho).
+ */
 export function trainingSummary(ctx) {
   var result = { sets: 0, exercises: 0 };
-  if (!ctx) return result;
-  if (DAY_KEYS.indexOf(ctx.day) === -1) return result;
-  var day = DAYS[ctx.day];
-  var training = ctx.state && ctx.state[NS];
-  if (!training || !training.logs) return result;
-  if (!parseISODate(ctx.date)) return result;
-  var date = ctx.date;
-  var entry = getDayLog(training, date);
-  if (!entry || (entry.day && entry.day !== ctx.day) || !isPlainObject(entry.exercises)) return result;
-  for (var i = 0; i < day.exercises.length; i += 1) {
-    // Cuenta las series de todas las variantes del ejercicio: es trabajo real de ese día.
-    var count = logDoneCount(entry.exercises[day.exercises[i].id]);
-    if (count > 0) {
-      result.sets += count;
-      result.exercises += 1;
-    }
+  try {
+    if (!ctx || !isPlainObject(ctx.state) || !parseISODate(ctx.date)) return result;
+    var training = ctx.state[NS];
+    if (!isPlainObject(training) || !isPlainObject(training.logs)) return result;
+    var summary = summarizeEntry(getDayLog(training, ctx.date));
+    result.sets = summary.sets;
+    result.exercises = summary.exercises;
+  } catch (error) {
+    // Datos corruptos: se informa de 0 en lugar de romper el panel que lo consulta.
   }
   return result;
 }
+
+/** Solo para las pruebas: lógica pura sin DOM. */
+export var __testing = {
+  BASE: BASE,
+  DAYS: DAYS,
+  DAY_KEYS: DAY_KEYS,
+  EVIDENCE: EVIDENCE,
+  EVIDENCE_MAP: EVIDENCE_MAP,
+  photoByName: photoByName,
+  exercisePhotos: exercisePhotos,
+  buildPlan: buildPlan,
+  estimateMinutes: estimateMinutes,
+  resolvePhase: resolvePhase,
+  ensureState: ensureState,
+  ensureDayLog: ensureDayLog,
+  writeSet: writeSet,
+  lookupExercise: lookupExercise,
+  recordKindsFor: recordKindsFor,
+  recordCheck: recordCheck,
+  historyBests: historyBests,
+  variantSessions: variantSessions,
+  recentSessions: recentSessions,
+  setMetric: setMetric,
+  epley: epley,
+  trendText: trendText,
+  sparklineSvg: sparklineSvg,
+  normalizeRpe: normalizeRpe,
+  normalizeNotes: normalizeNotes,
+  mentionsPain: mentionsPain,
+  closeAdvice: closeAdvice,
+  restRemainingSeconds: restRemainingSeconds,
+  formatClock: formatClock,
+  mondayOf: mondayOf,
+  addDays: addDays,
+  asVariant: asVariant,
+  buildVariants: buildVariants,
+  NOTES_MAX: NOTES_MAX
+};

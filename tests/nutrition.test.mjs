@@ -31,6 +31,6 @@ test("la activación no recibe una carga alta de hidratos y el resumen mantiene 
   const football = nutritionSummary(c);
   assert.ok(activation.targets.carbs < football.targets.carbs);
   assert.ok(activation.targets.carbs <= 4.2 * 80);
-  assert.deepEqual(Object.keys(activation), ["kcal", "protein", "carbs", "fat", "targets"]);
+  assert.deepEqual(Object.keys(activation), ["kcal", "protein", "carbs", "fat", "targets", "water"]);
   assert.deepEqual(Object.keys(activation.targets), ["kcal", "protein", "carbs", "fat"]);
 });

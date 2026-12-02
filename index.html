@@ -7,7 +7,12 @@
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <meta name="theme-color" content="#12251e" />
-    <title>FitLife · Panel de rendimiento</title>
+    <meta name="color-scheme" content="light" />
+    <meta
+      name="description"
+      content="FitLife: planificador de gimnasio y alimentación para futbolistas."
+    />
+    <title>Mi panel · FitLife</title>
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <link rel="icon" href="./icons/favicon-32.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
@@ -16,12 +21,19 @@
   </head>
   <body>
     <a class="skip" href="#content">Saltar al contenido</a>
-    <aside id="sidebar"></aside>
+    <nav id="sidebar" aria-label="Principal"></nav>
     <div id="shell">
       <header id="top"></header>
+      <div id="banners"></div>
       <main id="content" tabindex="-1"></main>
     </div>
-    <div role="status" id="notice"></div>
+    <div id="notice" role="status" aria-live="polite" aria-atomic="true"></div>
+    <dialog id="dialog"></dialog>
+    <noscript
+      ><p class="noscript">
+        FitLife necesita JavaScript activado para funcionar.
+      </p></noscript
+    >
     <script type="module" src="./app.js"></script>
   </body>
 </html>
