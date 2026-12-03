@@ -8,8 +8,10 @@ import { confirmButton } from "./shell.js";
 import { barChart, chartWithTable, dataTable, lineChart } from "./charts.js";
 import { recordWeight, removeWeight, weightEntries, weightSummary, weightWarning } from "./body.js";
 import {
-  FIELD_TEST_INFO,
-  fieldSeries,
+  FIELD_MARKS,
+  FIELD_ORDER,
+  fieldMarkText,
+  fieldStats,
   fieldSummary,
   kindLabel,
   nutritionDays,
@@ -18,9 +20,12 @@ import {
   trainingWeeks,
   volumeSummary,
 } from "./insights.js";
-import { FIELD_RANGES, autoClear, describedBy, errorSlot, parseFieldMark, showErrors } from "./forms.js";
+import { autoClear, describedBy, errorSlot, showErrors } from "./forms.js";
 import { icon } from "./icons.js";
 import { bindFootball, footballCards } from "./football-ui.js";
+import { celebrate } from "./motion.js";
+import { compareText, fieldHint, ir1Stage, ir1Vo2, openFieldTest, parseFieldEntry, saveFieldMark } from "./fieldtests.js";
+import { openWeekShare, shareCardHTML, weekSummary } from "./share.js";
 
 let builders = new Map(); // id -> (width, height, { fontSize }) => svg
 let chartFont = 13; // px reales del texto de los gráficos (crece con «Tamaño del texto»)
@@ -252,55 +257,77 @@ function nutritionCard(app) {
   return card("nutri-title", `<h2 id="nutri-title">Alimentación frente a objetivo</h2><p class="muted">Últimos 14 días hasta la fecha seleccionada. Los objetivos son orientativos.</p>${body}`);
 }
 
-function fieldCard(app) {
-  const options = Object.entries(FIELD_TEST_INFO)
-    .map(([k, i]) => `<option value="${k}">${i.name} (${i.unit})</option>`)
-    .join("");
-  const blocks = Object.keys(FIELD_TEST_INFO)
-    .map((test) => {
-      const series = fieldSeries(app.state, test, app.date);
-      if (!series.length) return "";
-      const info = FIELD_TEST_INFO[test];
-      const summary = fieldSummary(test, series);
-      const list = [...series].reverse().slice(0, 8);
-      const chart =
-        series.length > 1
-          ? chartWithTable({
-              svg: slot("field-" + test, (w, h, opts) =>
-                lineChart({
-                  ...opts,
-                  points: series.map((p) => ({ x: p.date, y: p.value })),
-                  width: w,
-                  height: Math.min(h, 200),
-                  label: summary,
-                  formatY: (v) => num(v, info.digits),
-                  formatX: shortDate,
-                }),
-              ),
-              table: dataTable({
-                caption: info.name,
-                headers: ["Fecha", `Marca (${info.unit})`],
-                rows: list.map((p) => [fullDate(p.date), num(p.value, info.digits)]),
+/** Una prueba de campo: última marca, mejor marca y mini gráfica de evolución. */
+function fieldTile(app, test) {
+  const info = FIELD_MARKS[test];
+  const { series, last, best } = fieldStats(app.state, test, app.date);
+  const title = `ft-tile-${test}-title`;
+  let body;
+  if (!last) {
+    body = `<p class="ft-tile-empty">Sin marcas todavía.</p>`;
+  } else {
+    const summary = fieldSummary(test, series);
+    const stage = test === "ir1" ? ir1Stage(last.value) : null;
+    const vo2 = test === "ir1" ? ir1Vo2(last.value) : null;
+    const list = [...series].reverse().slice(0, 12);
+    body =
+      `<dl class="ft-tile-figs"><div><dt>Última</dt><dd><b>${esc(fieldMarkText(test, last.value))}</b><small>${esc(shortDate(last.date))}</small></dd></div>` +
+      `<div class="is-best"><dt>Mejor</dt><dd><b>${esc(fieldMarkText(test, best.value))}</b><small>${esc(shortDate(best.date))}</small></dd></div></dl>` +
+      (stage ? `<p class="ft-tile-extra">Nivel ${esc(stage.label)}${vo2 ? ` · VO2máx estimado ${num(vo2, 1)} ml/kg/min` : ""}</p>` : "") +
+      (series.length > 1
+        ? `<p class="sr-only">${esc(summary)}</p>` +
+          chartWithTable({
+            svg: slot("field-" + test, (w, h, opts) =>
+              lineChart({
+                ...opts,
+                points: series.map((p) => ({ x: p.date, y: p.value })),
+                width: w,
+                height: 140,
+                label: summary,
+                formatY: (v) => num(v, info.digits),
+                formatX: shortDate,
+                className: "ft-mini",
               }),
-            })
-          : "";
-      return (
-        `<h3 class="listtitle">${info.name}</h3><p class="chart-summary">${esc(summary)}</p>${chart}` +
-        `<ul class="weightlist">${list.map((p) => `<li><span><b>${num(p.value, info.digits)} ${info.unit}</b><small>${esc(fullDate(p.date))}</small></span></li>`).join("")}</ul>`
-      );
-    })
-    .join("");
+            ),
+            table: dataTable({
+              caption: info.name,
+              headers: ["Fecha", `Marca (${info.unit})`],
+              rows: list.map((p) => [fullDate(p.date), num(p.value, info.digits)]),
+            }),
+          })
+        : `<p class="hint">Repite la prueba en unas semanas para ver la evolución.</p>`);
+  }
+  return `<li class="ft-tile fx-flat" id="ft-tile-${test}" aria-labelledby="${title}"><h3 id="${title}">${esc(info.name)}</h3>${body}</li>`;
+}
+
+function fieldCard(app) {
+  const options = FIELD_ORDER.map((k) => `<option value="${k}">${esc(FIELD_MARKS[k].name)} (${FIELD_MARKS[k].unit})</option>`).join("");
   return (
-    `<section class="card fx-glass" aria-labelledby="field-title" data-reveal><h2 id="field-title">Rendimiento en el campo</h2>` +
+    `<section class="card fx-glass ft-card" aria-labelledby="field-title" data-reveal><h2 id="field-title" tabindex="-1">Rendimiento en el campo</h2>` +
     `<p class="muted">Compara tus marcas usando la misma superficie, calentamiento y método de medición. Una mejora no demuestra por sí sola que el gimnasio la haya causado.</p>` +
+    `<div class="ft-actions">` +
+    `<button type="button" class="btn fx-btn fx-btn-gold" id="ft-open-ir1" data-ft-open="ir1">${icon("bolt", 20)} Test intermitente</button>` +
+    `<button type="button" class="btn ghost fx-btn" id="ft-open-sprint" data-ft-open="sprint30">${icon("clock", 20)} Cronómetro de sprint</button></div>` +
+    `<p class="hint">El test se hace con pitidos: sube el volumen. Necesitas unos 30 m de espacio y conos.</p>` +
+    `<ul class="ft-tiles">${FIELD_ORDER.map((test) => fieldTile(app, test)).join("")}</ul>` +
+    `<details class="ft-manual"><summary>Anotar una marca a mano</summary>` +
     `<form id="fieldtest" class="inlineform" novalidate><div class="field"><label for="field-test">Prueba</label><select id="field-test" name="test">${options}</select></div>` +
     `<div class="field"><label for="field-mark">Marca</label><input id="field-mark" name="mark" type="text" inputmode="decimal" autocomplete="off" required ${describedBy("fieldtest", "mark", "field-mark-hint")}>` +
-    `<span class="hint" id="field-mark-hint">Sprint de ${FIELD_RANGES.sprint.min} a ${FIELD_RANGES.sprint.max} s; salto de ${FIELD_RANGES.jump.min} a ${FIELD_RANGES.jump.max} cm</span>${errorSlot("fieldtest", "mark")}</div>` +
+    `<span class="hint" id="field-mark-hint">${esc(fieldHint(FIELD_ORDER[0]))}</span>${errorSlot("fieldtest", "mark")}</div>` +
     `<button class="${btnClass("btn")}" type="submit">Guardar marca</button></form>` +
-    `<p class="hint">Se guardará para el ${esc(longDate(app.date))}.</p>` +
-    (blocks || empty("Aún no hay marcas", "Guarda tu primera marca de sprint o salto y repite la prueba cada pocas semanas.")) +
+    `<p class="hint">Se guardará para el ${esc(longDate(app.date))}.</p></details>` +
     `</section>`
   );
+}
+
+/** «Tu semana»: resumen e imagen para compartir. */
+function shareCard(app) {
+  const end = shift(monday(app.date), 6);
+  const summary = safe(
+    () => weekSummary({ state: app.state, date: app.date, gym: app.modules.gym, food: app.modules.food, ctx: app.ctx(end), dayFor: app.dayFor }),
+    null,
+  );
+  return summary ? shareCardHTML(summary) : "";
 }
 
 function recordsCard(app) {
@@ -326,6 +353,7 @@ export function progressHTML(app) {
     heading("Progreso", "Tus registros y tendencias hasta la fecha seleccionada.") +
     statsStrip(app) +
     weekCard(app) +
+    shareCard(app) +
     historyCard(app) +
     weightCard(app) +
     volumeCard(app) +
@@ -356,22 +384,47 @@ export function bindProgress(root, app, { enter = false } = {}) {
   const field = root.querySelector("#fieldtest");
   if (field) {
     autoClear(field);
+    const hint = field.querySelector("#field-mark-hint");
+    field.querySelector("#field-test")?.addEventListener("change", (e) => {
+      if (hint) hint.textContent = fieldHint(e.target.value);
+      field.querySelector("#field-mark").inputMode = e.target.value === "ir1" ? "numeric" : "decimal";
+    });
     field.addEventListener("submit", (e) => {
       e.preventDefault();
       const f = new FormData(field);
-      const parsed = parseFieldMark({ test: f.get("test"), mark: f.get("mark") });
+      const parsed = parseFieldEntry({ test: f.get("test"), mark: f.get("mark") });
       if (!parsed.ok) return showErrors(field, parsed.errors);
-      const tests = (app.state.fieldTests ||= {});
-      (tests[app.date] ||= {})[parsed.value.test] = parsed.value.mark;
-      if (!app.save()) return;
-      app.render({ focus: "#field-mark" });
-      app.notice("Marca guardada para la fecha seleccionada.", { kind: "success" });
-      confirmButton(root.querySelector('#fieldtest [type="submit"]'));
+      const { test, mark } = parsed.value;
+      const saved = saveFieldMark(app.state, app.date, test, mark);
+      if (!saved.ok) return showErrors(field, { mark: "No se pudo guardar esa marca." });
+      if (!app.save()) return saved.undo();
+      app.render();
+      // El formulario está dentro de un desplegable: se reabre para devolver el foco al campo.
+      const form = root.querySelector("#fieldtest");
+      form?.closest("details")?.setAttribute("open", "");
+      const select = form?.querySelector("#field-test");
+      if (select) {
+        select.value = test;
+        select.dispatchEvent(new Event("change"));
+      }
+      form?.querySelector("#field-mark")?.focus();
+      const info = FIELD_MARKS[test];
+      app.notice(
+        saved.compare.isBest
+          ? `¡Nueva mejor marca! ${info.name}: ${fieldMarkText(test, mark)}.`
+          : `${info.name}: ${fieldMarkText(test, mark)} guardado. ${compareText(test, mark, saved.compare)}`,
+        { kind: "success" },
+      );
+      confirmButton(form?.querySelector('[type="submit"]'));
+      if (saved.compare.isBest) celebrate(root.querySelector(`#ft-tile-${test}`), { count: 22 });
     });
   }
   root.addEventListener(
     "click",
     (e) => {
+      const open = e.target.closest("[data-ft-open]");
+      if (open) return void openFieldTest(app, open.dataset.ftOpen, open);
+      if (e.target.closest("[data-share-week]")) return void openWeekShare(app);
       const del = e.target.closest("[data-weight-del]");
       if (!del) return;
       const date = del.dataset.weightDel;

@@ -90,18 +90,91 @@ const KIND_LABELS = {
 };
 export const kindLabel = (kind) => KIND_LABELS[String(kind).toLowerCase()] || (kind ? kind : "Récord");
 
-export const FIELD_TEST_INFO = {
-  sprint: { name: "Sprint de 10 m", unit: "s", digits: 2, better: "lower" },
-  jump: { name: "Salto horizontal", unit: "cm", digits: 0, better: "higher" },
-};
+/**
+ * Pruebas de campo, en el orden en que se muestran. `better` indica el sentido de
+ * la mejora (tiempos: menos es mejor; distancias: más es mejor).
+ */
+export const FIELD_MARKS = Object.freeze({
+  ir1: Object.freeze({ name: "Test intermitente 2×20 m (nivel 1)", short: "Test intermitente", unit: "m", digits: 0, better: "higher" }),
+  sprint30: Object.freeze({ name: "Sprint de 30 m", short: "Sprint 30 m", unit: "s", digits: 2, better: "lower" }),
+  sprint: Object.freeze({ name: "Sprint de 10 m", short: "Sprint 10 m", unit: "s", digits: 2, better: "lower" }),
+  jump: Object.freeze({ name: "Salto horizontal", short: "Salto", unit: "cm", digits: 0, better: "higher" }),
+});
+export const FIELD_ORDER = Object.freeze(Object.keys(FIELD_MARKS));
+/** Las dos pruebas originales (formulario manual de versiones anteriores). */
+export const FIELD_TEST_INFO = { sprint: FIELD_MARKS.sprint, jump: FIELD_MARKS.jump };
 
 /** Marcas de campo de un test hasta `endDate`, de la más antigua a la más reciente. */
 export function fieldSeries(state, test, endDate) {
-  return Object.entries(state?.fieldTests || {})
-    .filter(([d, marks]) => isDateKey(d) && d <= endDate && isNum(marks?.[test]))
+  const tests = isRec(state?.fieldTests) ? state.fieldTests : {};
+  return Object.entries(tests)
+    .filter(([d, marks]) => isDateKey(d) && (!endDate || d <= endDate) && isNum(marks?.[test]))
     .map(([date, marks]) => ({ date, value: marks[test] }))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
+
+/** true si la marca `a` es mejor que `b` en esa prueba. */
+export function betterMark(test, a, b) {
+  if (!isNum(a)) return false;
+  if (!isNum(b)) return true;
+  return FIELD_MARKS[test]?.better === "lower" ? a < b : a > b;
+}
+const bestOf = (test, series) => series.reduce((best, p) => (!best || betterMark(test, p.value, best.value) ? p : best), null);
+
+/** Última, mejor y penúltima marca de una prueba hasta `endDate`. */
+export function fieldStats(state, test, endDate) {
+  const series = fieldSeries(state, test, endDate);
+  return { series, last: series.at(-1) || null, previous: series.at(-2) || null, best: bestOf(test, series) };
+}
+
+/**
+ * Compara una marca nueva (aún sin guardar) con las de otros días: la anterior
+ * (la más reciente hasta esa fecha), la mejor y si sería récord. Una marca del
+ * mismo día se sustituiría, así que no cuenta para el récord (`replaces`).
+ */
+export function fieldCompare(state, test, value, date) {
+  const series = fieldSeries(state, test, date);
+  const sameDay = series.find((p) => p.date === date) || null;
+  const others = fieldSeries(state, test).filter((p) => p.date !== date);
+  const before = series.filter((p) => p.date !== date);
+  const previous = before.at(-1) || null;
+  const best = bestOf(test, others);
+  return {
+    previous,
+    best,
+    replaces: sameDay ? sameDay.value : null,
+    delta: previous && isNum(value) ? value - previous.value : null,
+    improved: previous ? betterMark(test, value, previous.value) : false,
+    first: !others.length,
+    isBest: others.length > 0 && betterMark(test, value, best.value),
+  };
+}
+
+/**
+ * Marcas registradas entre `from` y `to` (incluidos), en orden de prueba y fecha.
+ * `isBest`: supera a todas las de días anteriores; `first`: primera de esa prueba.
+ */
+export function fieldMarksBetween(state, from, to) {
+  const out = [];
+  for (const test of FIELD_ORDER) {
+    const series = fieldSeries(state, test, to);
+    series.forEach((p, i) => {
+      if (p.date < from) return;
+      const earlier = series.slice(0, i);
+      const best = bestOf(test, earlier);
+      out.push({ test, date: p.date, value: p.value, first: !earlier.length, isBest: Boolean(best) && betterMark(test, p.value, best.value) });
+    });
+  }
+  return out;
+}
+
+/** «4,50 s» (los tiempos, siempre con centésimas), «1240 m». */
+export const fieldMarkText = (test, value) => {
+  const info = FIELD_MARKS[test];
+  if (!info) return num(value, 2);
+  if (info.unit === "s" && isNum(value)) return `${value.toFixed(info.digits).replace(".", ",")} s`;
+  return `${num(value, info.digits)} ${info.unit}`;
+};
 
 /* ------------------------------- textos --------------------------------- */
 export function volumeSummary(weeks) {
@@ -130,7 +203,7 @@ export function nutritionSummaryText(days, key, label, unit) {
 }
 
 export function fieldSummary(test, series) {
-  const info = FIELD_TEST_INFO[test];
+  const info = FIELD_MARKS[test] || { name: String(test), unit: "", digits: 2, better: "higher" };
   if (!series.length) return `${info.name}: sin marcas.`;
   const fmt = (v) => `${num(v, info.digits)} ${info.unit}`;
   const first = series[0];
