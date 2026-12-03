@@ -22,7 +22,7 @@ export function activityRange(state) {
   if (log && typeof log === "object")
     for (const [d, entries] of Object.entries(log))
       if (isDateKey(d) && Array.isArray(entries) && entries.length) dates.push(d);
-  dates.push(...keys(state?.body?.weights), ...keys(state?.checkins), ...keys(state?.fieldTests));
+  dates.push(...keys(state?.body?.weights), ...keys(state?.checkins), ...keys(state?.fieldTests), ...keys(state?.football?.sessions));
   if (!dates.length) return { first: "", last: "" };
   dates.sort();
   return { first: dates[0], last: dates.at(-1) };
