@@ -21,11 +21,16 @@
     <link rel="icon" href="./icons/favicon-32.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <script>
-      /* Ajustes de lectura antes del primer pintado (sin parpadeo). */
+      /* Ajustes de lectura antes del primer pintado (sin parpadeo). Los datos viven en
+         IndexedDB (asíncrono): app.js deja una copia de meta.ui en «fitlife.ui»; si aún
+         no existe, se leen del espejo completo de versiones anteriores. */
       (function () {
         try {
-          var u = (JSON.parse(localStorage.getItem("fitlife.personal.v1")) || {}).meta;
-          u = u && u.ui;
+          var s = localStorage, u = JSON.parse(s.getItem("fitlife.ui") || "null");
+          if (!u) {
+            u = (JSON.parse(s.getItem("fitlife.personal.v1")) || {}).meta;
+            u = u && u.ui;
+          }
           if (!u) return;
           var h = document.documentElement;
           if (u.text === "large" || u.text === "xlarge") h.dataset.text = u.text;
