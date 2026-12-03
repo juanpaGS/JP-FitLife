@@ -1,5 +1,6 @@
-/* panel.js — pantalla «Mi panel»: primeros pasos, sesión del día, check-in,
- * semana, balance de alimentación y recordatorio de copia. */
+/* panel.js — pantalla «Mi panel»: primeros pasos, sesión del día, ficha del
+ * partido, check-in, semana, carga de la semana, balance de alimentación y
+ * recordatorio de copia. */
 import { sessions, monday, shift } from "./planner.js";
 import { icon } from "./icons.js";
 import { esc, num, longDate, shortDate, plural } from "./format.js";
@@ -8,6 +9,7 @@ import { confirmButton } from "./shell.js";
 import { adviceFor, getCheckin, saveCheckin } from "./checkin.js";
 import { backupReminder, markSetup, setupSteps, showSetup, snoozeBackup } from "./meta.js";
 import { autoClear, describedBy, errorSlot, showErrors } from "./forms.js";
+import { bindFootball, loadCard, matchDayCard } from "./football-ui.js";
 
 const EMPTY_SUMMARY = { kcal: 0, protein: 0, carbs: 0, fat: 0, targets: { kcal: 0, protein: 0, carbs: 0, fat: 0 } };
 
@@ -152,8 +154,10 @@ export function dashboardHTML(app) {
     `<section class="hero" aria-labelledby="hero-title" data-reveal><div class="hero-media" aria-hidden="true"></div><div class="hero-text"><span class="herotag">${icon(typeIcon[c.day], 16)} ${esc(tag)}</span>` +
     `<h2 id="hero-title">${esc(title)}</h2><p>${esc(desc)}</p>${goto("training", "Ver mi sesión", "limebtn")}</div>` +
     `<div class="photocap" aria-hidden="true">FITLIFE &nbsp;/&nbsp; FÚTBOL</div></section>` +
+    matchDayCard(app) +
     checkinCard(app) +
     weekCard(app) +
+    loadCard(app) +
     `<div class="duo"><section class="card fx-glass balance" aria-labelledby="balance-title" data-reveal><span class="meal" aria-hidden="true"></span><span class="eyebrow">${icon("nutrition", 16)} ALIMENTACIÓN</span><h2 id="balance-title">Balance del día</h2>` +
     `<div class="summary"><div class="ringbox">${ringHTML("kcal", ratio(kcal, kcalTarget))}<span aria-hidden="true">${countHTML("kcal", kcal)}<small>kcal</small></span></div>` +
     `<p class="energy"><span class="sr-only">${kcal} de ${kcalTarget} kilocalorías</span><span aria-hidden="true">de ${kcalTarget} kcal<br>${kcalTarget ? Math.round(ratio(kcal, kcalTarget) * 100) + " % del objetivo" : ""}</span></p></div>` +
@@ -168,6 +172,7 @@ export function dashboardHTML(app) {
 }
 
 export function bindDashboard(root, app) {
+  bindFootball(root, app);
   const form = root.querySelector("#checkin");
   if (form) {
     autoClear(form);

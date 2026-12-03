@@ -5,7 +5,10 @@
  * sin navegador. La forma interna de `training` y `nutrition` la valida cada
  * módulo (`validators.training` / `validators.nutrition`); aquí solo hay una
  * comprobación de reserva por si el módulo aún no exporta su validador.
+ * La sección `football` (fichas de partido y entreno con el equipo) la valida y
+ * normaliza football.js.
  */
+import { validFootball, normalizeFootball } from "./football.js";
 
 export const STORAGE_KEY = "fitlife.personal.v1";
 export const BACKUP_KEY = "fitlife.personal.v1.backup-corrupto";
@@ -21,6 +24,7 @@ export const ROOT_KEYS = Object.freeze([
   "body",
   "checkins",
   "meta",
+  "football",
 ]);
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const LIMITS = Object.freeze({
@@ -223,6 +227,7 @@ export function inspectState(value, validators = {}) {
     body: validBody,
     checkins: validCheckins,
     meta: validMeta,
+    football: validFootball,
     training: (v) => moduleCheck(validators.training, fallbackTraining, v),
     nutrition: (v) => moduleCheck(validators.nutrition, fallbackNutrition, v),
   };
@@ -263,6 +268,7 @@ function normalizeSections(value) {
       ]),
     );
   if (out.meta) out.meta = pick(out.meta, ["lastExport", "snoozeBackup", "setup", "tourDone", "ui"]);
+  if (out.football) out.football = normalizeFootball(out.football);
   return out;
 }
 /** Copia solo las claves previstas de la raíz (lo que se guarda y exporta). */
@@ -494,6 +500,7 @@ const SECTION_NAMES = {
   body: "el peso corporal",
   checkins: "los check-ins",
   meta: "los ajustes",
+  football: "los partidos y entrenos con el equipo",
   training: "el entrenamiento",
   nutrition: "la alimentación",
   profile: "el perfil",

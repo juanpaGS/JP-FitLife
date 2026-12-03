@@ -7,7 +7,7 @@
  */
 'use strict';
 
-const CACHE_VERSION = 'v660bbc6361'; // generado por tools/update-sw.mjs
+const CACHE_VERSION = 'v9c57d6251a'; // generado por tools/update-sw.mjs
 const CACHE_PREFIX = 'fitlife-' + self.registration.scope + '-';
 const PRECACHE = `${CACHE_PREFIX}precache-${CACHE_VERSION}`;
 const RUNTIME = `${CACHE_PREFIX}runtime-${CACHE_VERSION}`;
@@ -23,6 +23,9 @@ const CORE = [
   'charts.js',
   'checkin.js',
   'dialog.js',
+  'football-ui.js',
+  'football.css',
+  'football.js',
   'format.js',
   'forms.js',
   'icons.js',

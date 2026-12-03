@@ -20,6 +20,7 @@ import {
 } from "./insights.js";
 import { FIELD_RANGES, autoClear, describedBy, errorSlot, parseFieldMark, showErrors } from "./forms.js";
 import { icon } from "./icons.js";
+import { bindFootball, footballCards } from "./football-ui.js";
 
 let builders = new Map(); // id -> (width, height, { fontSize }) => svg
 let chartFont = 13; // px reales del texto de los gráficos (crece con «Tamaño del texto»)
@@ -328,6 +329,7 @@ export function progressHTML(app) {
     historyCard(app) +
     weightCard(app) +
     volumeCard(app) +
+    footballCards(app, slot) +
     nutritionCard(app) +
     fieldCard(app) +
     recordsCard(app)
@@ -336,6 +338,7 @@ export function progressHTML(app) {
 
 export function bindProgress(root, app, { enter = false } = {}) {
   fillCharts(root, { enter });
+  bindFootball(root, app);
   const weight = root.querySelector("#weight");
   if (weight) {
     autoClear(weight);
