@@ -92,6 +92,11 @@ main:focus,
 [tabindex="-1"]:focus {
   outline: none;
 }
+/* El foco que mueve el código (recorrido guiado, temporizadores) tampoco: no lo
+   pidió el teclado. Al primer Tab vuelve el aro normal. */
+.js-quiet-focus:focus {
+  outline: none;
+}
 
 .sr-only {
   position: absolute !important;

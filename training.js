@@ -59,7 +59,7 @@
  *   isValidTrainingState(value)         comprueba la forma de state.training (para importar copias).
  *   Todas toleran datos corruptos sin lanzar excepciones.
  */
-import { reveal, countUp, ring, pop, celebrate, haptic, reducedMotion } from './motion.js';
+import { reveal, countUp, ring, pop, celebrate, focusQuiet, haptic, reducedMotion } from './motion.js';
 import { openDialog } from './dialog.js';
 
 var NS = 'training';
@@ -3848,7 +3848,7 @@ export function mount(root, ctx) {
     var panel = root.querySelector('#tr-evidence');
     if (panel && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
     var button = acc.querySelector('.tr-acc-btn');
-    if (button) button.focus({ preventScroll: true });
+    if (button) focusQuiet(button);
   }
 
   function render(options) {

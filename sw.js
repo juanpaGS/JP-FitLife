@@ -7,7 +7,7 @@
  */
 'use strict';
 
-const CACHE_VERSION = 'v4976b42fb8'; // generado por tools/update-sw.mjs
+const CACHE_VERSION = 'v99cd704db0'; // generado por tools/update-sw.mjs
 const CACHE_PREFIX = 'fitlife-' + self.registration.scope + '-';
 const PRECACHE = `${CACHE_PREFIX}precache-${CACHE_VERSION}`;
 const RUNTIME = `${CACHE_PREFIX}runtime-${CACHE_VERSION}`;

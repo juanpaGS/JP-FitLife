@@ -6,7 +6,7 @@
  * anuncia en una región viva y se recuerda en state.meta.tourDone.
  */
 import { markTourDone } from "./meta.js";
-import { haptic, reducedMotion } from "./motion.js";
+import { focusQuiet, haptic, reducedMotion } from "./motion.js";
 
 export const TOUR_STEPS = Object.freeze([
   {
@@ -276,7 +276,7 @@ export function startTour(app) {
     reveal(step);
     place();
     setTimeout(() => active && place(), reducedMotion() ? 0 : 420); // tras la animación de cambio de paso
-    root.querySelector('[data-tour="next"]').focus({ preventScroll: true });
+    focusQuiet(root.querySelector('[data-tour="next"]'));
   };
 
   const finish = () => {

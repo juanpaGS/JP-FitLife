@@ -18,7 +18,7 @@ import { FIELD_RANGES, parseFieldMark } from "./forms.js";
 import { FIELD_MARKS, fieldCompare, fieldMarkText } from "./insights.js";
 import { esc, num, shortDate, longDate } from "./format.js";
 import { icon } from "./icons.js";
-import { celebrate, reducedMotion } from "./motion.js";
+import { celebrate, focusQuiet, reducedMotion } from "./motion.js";
 
 /* =============================== lógica pura =============================== */
 
@@ -724,7 +724,7 @@ export function openIr1(app, { opener = document.activeElement } = {}) {
         `<p class="hint">El resultado se guardará para el ${esc(longDate(date))}.</p></div>`,
       "intro",
     );
-    stage.q('[data-ft-action="go"]').focus();
+    focusQuiet(stage.q('[data-ft-action="go"]'));
   };
 
   const start = () => {
@@ -843,7 +843,7 @@ export function openIr1(app, { opener = document.activeElement } = {}) {
         `</div>`,
       "run",
     );
-    stage.q('[data-ft-action="warn"]').focus({ preventScroll: true });
+    focusQuiet(stage.q('[data-ft-action="warn"]'));
     paint(perfNow() - t0);
   };
 
@@ -1183,7 +1183,7 @@ export function openSprint(app, { opener = document.activeElement, distance = 30
       clearError();
       paintClock(0);
       stage.say("Intentos borrados.");
-      pad.focus();
+      focusQuiet(pad);
     } else if (action === "save") {
       const value = best();
       const parsed = parseFieldEntry({ test: test(), mark: value === null ? "" : value.toFixed(2) });
@@ -1200,7 +1200,7 @@ export function openSprint(app, { opener = document.activeElement, distance = 30
   });
   idle();
   renderAttempts();
-  pad.focus();
+  focusQuiet(pad);
   return stage;
 }
 

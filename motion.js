@@ -580,3 +580,41 @@ export function initMotion() {
 
   reveal(document);
 }
+
+/* ------------------------- foco sin aro dorado ------------------------- */
+/**
+ * Lleva el foco a un elemento sin pintar el aro de :focus-visible.
+ * El navegador da por hecho que el foco que mueve el código viene del teclado, y
+ * el aro aparece sobre botones y títulos (recorrido guiado, temporizadores) como
+ * si fueran un campo activo. Se marca el elemento para saltarse el aro y se
+ * retira la marca en cuanto la persona usa el teclado o el foco se va.
+ */
+let quietFocus = null;
+export function focusQuiet(el, options) {
+  if (!el || typeof el.focus !== "function") return null;
+  if (typeof document === "undefined") return el;
+  if (quietFocus && quietFocus !== el) quietFocus.classList.remove("js-quiet-focus");
+  quietFocus = el;
+  el.classList.add("js-quiet-focus");
+  el.addEventListener("blur", function forget() {
+    el.classList.remove("js-quiet-focus");
+    el.removeEventListener("blur", forget);
+    if (quietFocus === el) quietFocus = null;
+  });
+  try {
+    el.focus(options || { preventScroll: true });
+  } catch (error) {
+    el.focus();
+  }
+  return el;
+}
+if (typeof document !== "undefined")
+  document.addEventListener(
+    "keydown",
+    () => {
+      if (!quietFocus) return;
+      quietFocus.classList.remove("js-quiet-focus");
+      quietFocus = null;
+    },
+    true,
+  );
