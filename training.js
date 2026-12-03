@@ -25,7 +25,7 @@
  *   state.training = {
  *     version: 1,
  *     settings: { phase: 'auto' | 'return' | 'build' | 'maintain', restSound?: boolean },
- *     logs: { 'YYYY-MM-DD': { day, rpe?, notes?, updatedAt?, exercises: { id: {
+ *     logs: { 'YYYY-MM-DD': { day, rpe?, minutes?, notes?, updatedAt?, exercises: { id: {
  *       sets: [{ weight, reps }],          // ejercicio principal (formato original)
  *       variant?: 'id-de-variante',        // sustituto elegido ese día; si falta, el principal
  *       variants?: { 'id': { sets: [...] } } // series de cada sustituto, con historial propio
@@ -33,6 +33,8 @@
  *   }
  *   Los campos nuevos son aditivos: los registros anteriores siguen siendo válidos.
  *   - rpe: esfuerzo percibido de la sesión (entero 1–10); notes: texto libre (máx. 500).
+ *   - minutes: duración real de la sesión (entero 1–240, opcional). Con rpe da la carga
+ *     de la sesión (minutos × esfuerzo) que suma Mi panel (football.js).
  *   - settings.restSound: pitido al terminar el descanso (por defecto activado).
  *   Cambiar de variante no borra series; el historial, el volumen, los récords y el
  *   botón «Usar» solo comparan series de la misma variante (cada una tiene su
@@ -171,6 +173,7 @@ var STALE_DAYS = 28;
 var UNIT_LABEL = { reps: 'rep.', pasos: 'pasos', seg: 's', min: 'min', m: 'm' };
 var UNIT_LONG = { reps: 'repeticiones', pasos: 'pasos', seg: 'segundos', min: 'minutos', m: 'metros' };
 var NOTES_MAX = 500;
+var MINUTES_MAX = 240;
 var MAX_SETS_PER_EXERCISE = 5000;
 var MAX_LOG_DATES = 20000;
 var KEY_MAX = 80;
@@ -1314,6 +1317,20 @@ function normalizeRpe(value) {
   return number >= 1 && number <= 10 ? number : null;
 }
 
+/** Duración guardada: entero 1–MINUTES_MAX o null. */
+function normalizeMinutes(value) {
+  return typeof value === 'number' && Math.floor(value) === value && value >= 1 && value <= MINUTES_MAX ? value : null;
+}
+
+/** Texto del campo «Duración (min)»: { ok, value } con value null si está vacío; ok false si no es válido. */
+function parseMinutes(text) {
+  var clean = String(text === undefined || text === null ? '' : text).trim();
+  if (!clean) return { ok: true, value: null };
+  if (!/^\d{1,3}$/.test(clean)) return { ok: false, value: null };
+  var number = Number(clean);
+  return number >= 1 && number <= MINUTES_MAX ? { ok: true, value: number } : { ok: false, value: null };
+}
+
 function normalizeNotes(value) {
   if (typeof value !== 'string') return '';
   var text = value.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
@@ -1517,6 +1534,7 @@ function isValidDayEntry(entry) {
   if (entry.updatedAt !== undefined && (typeof entry.updatedAt !== 'string' || entry.updatedAt.length > 64)) return false;
   if (entry.rpe !== undefined && entry.rpe !== null && !(typeof entry.rpe === 'number' && isFinite(entry.rpe) && entry.rpe >= 1 && entry.rpe <= 10)) return false;
   if (entry.notes !== undefined && (typeof entry.notes !== 'string' || entry.notes.length > NOTES_MAX)) return false;
+  if (entry.minutes !== undefined && entry.minutes !== null && normalizeMinutes(entry.minutes) === null) return false;
   if (entry.exercises !== undefined) {
     if (!isRecord(entry.exercises) || hasForbiddenKey(entry.exercises)) return false;
     var ids = Object.keys(entry.exercises);
@@ -1527,7 +1545,7 @@ function isValidDayEntry(entry) {
   }
   var extra = Object.keys(entry);
   for (var j = 0; j < extra.length; j += 1) {
-    if (['day', 'updatedAt', 'rpe', 'notes', 'exercises'].indexOf(extra[j]) === -1 && !isBenign(entry[extra[j]], 2)) return false;
+    if (['day', 'updatedAt', 'rpe', 'minutes', 'notes', 'exercises'].indexOf(extra[j]) === -1 && !isBenign(entry[extra[j]], 2)) return false;
   }
   return true;
 }
@@ -3480,6 +3498,7 @@ export function mount(root, ctx) {
   function closeHtml() {
     var entry = getDayLog(training, date);
     var rpe = entry ? normalizeRpe(entry.rpe) : null;
+    var minutes = entry ? normalizeMinutes(entry.minutes) : null;
     var notes = entry ? normalizeNotes(entry.notes) : '';
     var scale = '';
     for (var n = 1; n <= 10; n += 1) {
@@ -3497,6 +3516,12 @@ export function mount(root, ctx) {
         '<p class="tr-small tr-rpe-text" id="tr-rpe-text" role="status" aria-live="polite">' + h(rpeText(rpe)) + '</p>' +
         '<button type="button" class="fx-btn fx-btn-ghost tr-rpe-clear" data-rpe-clear>Quitar la valoración</button>' +
       '</fieldset>' +
+      '<div class="tr-minutes">' +
+        '<label class="tr-field-label" for="tr-minutes">Duración (min) <span class="tr-small">(opcional)</span></label>' +
+        '<input class="tr-input" id="tr-minutes" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" value="' + (minutes === null ? '' : minutes) + '" aria-describedby="tr-minutes-help">' +
+        '<p class="tr-small" id="tr-minutes-help">Minutos reales de la sesión, de 1 a ' + MINUTES_MAX + '. Con el esfuerzo calcula la carga de la semana en Mi panel; si la dejas vacía, se estima.</p>' +
+        '<p class="field-error" id="tr-minutes-error" hidden></p>' +
+      '</div>' +
       '<div class="tr-notes">' +
         '<label class="tr-field-label" for="tr-notes">Notas de la sesión (opcional)</label>' +
         '<textarea class="tr-textarea" id="tr-notes" rows="3" maxlength="' + NOTES_MAX + '" aria-describedby="tr-notes-help tr-notes-count">\n' + h(notes) + '</textarea>' +
@@ -3569,7 +3594,7 @@ export function mount(root, ctx) {
   function hasAnyLogData() {
     var entry = getDayLog(training, date);
     if (!entry) return false;
-    if (normalizeRpe(entry.rpe) !== null || normalizeNotes(entry.notes).trim()) return true;
+    if (normalizeRpe(entry.rpe) !== null || normalizeMinutes(entry.minutes) !== null || normalizeNotes(entry.notes).trim()) return true;
     if (!isPlainObject(entry.exercises)) return false;
     var ids = Object.keys(entry.exercises);
     for (var i = 0; i < ids.length; i += 1) {
@@ -3582,7 +3607,7 @@ export function mount(root, ctx) {
 
   function toolsHtml() {
     if (!hasAnyLogData()) return '';
-    var body = '<p>Puedes borrar los registros de esta fecha: series, variantes elegidas, esfuerzo percibido y notas. El resto del historial se mantiene.</p>' +
+    var body = '<p>Puedes borrar los registros de esta fecha: series, variantes elegidas, esfuerzo percibido, duración y notas. El resto del historial se mantiene.</p>' +
       '<button type="button" class="fx-btn tr-btn-danger" data-reset>Borrar el registro de este día</button>';
     return accordionHtml(h, 'data', 'Datos de este día', body, Boolean(openMap.data), '');
   }
@@ -3964,6 +3989,38 @@ export function mount(root, ctx) {
     return isSetDone(sets[index] || null);
   }
 
+  /** «Duración (min)»: se guarda en cuanto es válida; si no, se explica y se conserva lo guardado. */
+  function handleMinutesInput(input) {
+    var parsed = parseMinutes(input.value);
+    var error = root.querySelector('#tr-minutes-error');
+    if (!parsed.ok) {
+      var message = 'Escribe la duración en minutos, un número entero entre 1 y ' + MINUTES_MAX + ' (por ejemplo 55).';
+      input.setAttribute('aria-invalid', 'true');
+      toggleDescribedBy(input, 'tr-minutes-error', true);
+      if (error) {
+        var changed = error.hidden || error.textContent !== message;
+        error.textContent = message;
+        error.hidden = false;
+        if (changed) announce(message);
+      }
+      return;
+    }
+    input.removeAttribute('aria-invalid');
+    toggleDescribedBy(input, 'tr-minutes-error', false);
+    if (error) {
+      error.textContent = '';
+      error.hidden = true;
+    }
+    var entry = ensureDayLog(training, date, dayKey);
+    if (parsed.value === null) delete entry.minutes;
+    else entry.minutes = parsed.value;
+    entry.updatedAt = new Date().toISOString();
+    dirty = true;
+    refreshClose();
+    setStatusTarget('#tr-close-save');
+    queueSave();
+  }
+
   function handleNotesInput(textarea) {
     var entry = ensureDayLog(training, date, dayKey);
     var text = normalizeNotes(textarea.value);
@@ -3985,6 +4042,10 @@ export function mount(root, ctx) {
     if (!input || !input.getAttribute) return;
     if (input.id === 'tr-notes') {
       handleNotesInput(input);
+      return;
+    }
+    if (input.id === 'tr-minutes') {
+      handleMinutesInput(input);
       return;
     }
     var field = input.getAttribute('data-field');
@@ -4081,7 +4142,7 @@ export function mount(root, ctx) {
 
   /** Borrar el día: diálogo accesible y, después, el foco vuelve al título (el botón pulsado deja de existir). */
   function resetDay() {
-    var message = '<p>Se borrarán las series, las variantes elegidas, el esfuerzo percibido y las notas de esta fecha. El resto del historial se mantiene.</p><p>Esta acción no se puede deshacer.</p>';
+    var message = '<p>Se borrarán las series, las variantes elegidas, el esfuerzo percibido, la duración y las notas de esta fecha. El resto del historial se mantiene.</p><p>Esta acción no se puede deshacer.</p>';
     openDialog({
       title: 'Borrar el registro de este día',
       body: message,
@@ -4226,7 +4287,7 @@ export function mount(root, ctx) {
   function handleFocusOut(event) {
     var target = event.target;
     if (isSetField(target) && target.validity && target.validity.badInput) settleBadInput(target);
-    if (isSetField(target) || (target && target.id === 'tr-notes')) flushSave();
+    if (isSetField(target) || (target && (target.id === 'tr-notes' || target.id === 'tr-minutes'))) flushSave();
   }
 
   /** Una foto que no carga (sin red o ausente) no deja un hueco roto: la demostración se oculta. */
@@ -4357,6 +4418,9 @@ export var __testing = {
   sparklineSvg: sparklineSvg,
   normalizeRpe: normalizeRpe,
   normalizeNotes: normalizeNotes,
+  normalizeMinutes: normalizeMinutes,
+  parseMinutes: parseMinutes,
+  MINUTES_MAX: MINUTES_MAX,
   mentionsPain: mentionsPain,
   closeAdvice: closeAdvice,
   restRemainingSeconds: restRemainingSeconds,
