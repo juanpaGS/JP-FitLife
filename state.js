@@ -127,15 +127,28 @@ export function validProfile(p) {
   );
 }
 export const validMatches = (m) => dated(m, (n) => isInt(n, -1, 6));
-export const FIELD_TESTS = Object.freeze(["sprint", "jump"]);
+/**
+ * Marcas de campo: state.fieldTests['YYYY-MM-DD'] = { sprint?, sprint30?, jump?, ir1? }.
+ * Rango válido por prueba. Sprint de 10 m (s) y salto (cm) conservan el rango
+ * amplio de siempre para no invalidar copias antiguas; sprint de 30 m en
+ * segundos; ir1 = metros del test intermitente 2×20 m (nivel 1), múltiplo de 40.
+ */
+export const FIELD_LIMITS = Object.freeze({
+  sprint: Object.freeze({ min: 0.01, max: 500 }),
+  jump: Object.freeze({ min: 0.01, max: 500 }),
+  sprint30: Object.freeze({ min: 1, max: 60 }),
+  ir1: Object.freeze({ min: 40, max: 5000, step: 40 }),
+});
+export const FIELD_TESTS = Object.freeze(Object.keys(FIELD_LIMITS));
+export function validFieldMark(test, value) {
+  const limit = Object.hasOwn(FIELD_LIMITS, test) ? FIELD_LIMITS[test] : null;
+  if (!limit || !inRange(value, limit.min, limit.max)) return false;
+  return !limit.step || (Number.isInteger(value) && value % limit.step === 0);
+}
 export const validFieldTests = (t) =>
   dated(
     t,
-    (r) =>
-      isRecord(r) &&
-      Object.entries(r).every(
-        ([k, n]) => FIELD_TESTS.includes(k) && inRange(n, 0.01, 500),
-      ),
+    (r) => isRecord(r) && Object.entries(r).every(([k, n]) => validFieldMark(k, n)),
   );
 export const WEIGHT_RANGE = Object.freeze({ min: 30, max: 250 });
 export const validBody = (b) =>
