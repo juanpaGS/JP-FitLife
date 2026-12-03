@@ -1,6 +1,8 @@
 /**
  * nutrition.js
- * Módulo de alimentación de FitLife (sin dependencias salvo ./motion.js para las animaciones).
+ * Módulo de alimentación de FitLife (sin dependencias externas). Usa ./motion.js para las
+ * animaciones, ./foodtext.js (comida escrita), ./shopping.js (lista de la compra) y ./scanner.js
+ * (escáner de códigos de barras con la cámara).
  *
  * Integración en el navegador (sin dependencias):
  *   <link rel="stylesheet" href="./nutrition.css">
@@ -22,15 +24,19 @@
  *
  * Forma persistida de state.nutrition (todo lo nuevo es aditivo):
  *   prefs, customFoods, log { fecha: [entrada] }, ui, variants,
- *   water { fecha: ml }, waterSteps { fecha: [ml añadidos] }, favorites [foodId]
+ *   water { fecha: ml }, waterSteps { fecha: [ml añadidos] }, favorites [foodId],
+ *   shopping { weeks: { lunes YYYY-MM-DD: { checked: [foodId] } } } (lista de la compra marcada)
  *
  * Los objetivos son orientativos. No son diagnóstico ni pauta médica.
  */
 
 import { countUp, ring, pop, celebrate, haptic, enter, flip, reveal, viewTransition, reducedMotion } from "./motion.js";
+import { parseFoodText, estimateGrams, FOOD_TEXT_LIMITS } from "./foodtext.js";
+import { weekStartOf, weekDatesOf, shiftWeek, weeksBetween, buildShoppingList, shoppingProgress, shoppingText, createShoppingState, normalizeShopping, isValidShopping, toggleShoppingItem, checkedFor } from "./shopping.js";
+import { openScanner, closeScanner } from "./scanner.js";
 
 const NUTRI_KEY = "nutrition";
-const VIEWS = ["today", "log", "week", "foods", "targets", "supplements"];
+const VIEWS = ["today", "log", "week", "shopping", "foods", "targets", "supplements"];
 const ALL_SLOTS = ["desayuno", "media-manana", "comida", "merienda", "cena"];
 
 const DAYS = {
@@ -500,6 +506,7 @@ function createNutritionState() {
     waterSteps: {},
     favorites: [],
     variants: {},
+    shopping: createShoppingState(),
     ui: { view: "today", onboardStep: 0, logDate: "" }
   };
 }
@@ -650,6 +657,7 @@ function getNs(ctx) {
     });
     return Object.keys(out).length ? out : null;
   });
+  ns.shopping = normalizeShopping(ns.shopping);
   ns.ui = safeCopy(safeCopy({}, defaults.ui), ns.ui);
   if (VIEWS.indexOf(ns.ui.view) < 0) ns.ui.view = "today";
   if (typeof ns.onboarded !== "boolean") ns.onboarded = false;
@@ -728,6 +736,7 @@ export function isValidNutritionState(value) {
   if (value.variants !== undefined && !validDateMap(value.variants, function (v) { return isPlainObject(v) && Object.keys(v).every(function (k) { return numberIn(v[k], 0, 1000000); }); })) return false;
   if (value.customFoods !== undefined && !(Array.isArray(value.customFoods) && value.customFoods.length <= MAX_LIST && value.customFoods.every(validCustomFood))) return false;
   if (value.favorites !== undefined && !stringList(value.favorites)) return false;
+  if (!isValidShopping(value.shopping)) return false;
   if (value.ui !== undefined && !isPlainObject(value.ui)) return false;
   if (value.onboarded !== undefined && typeof value.onboarded !== "boolean") return false;
   if (value.prefs !== undefined) {
@@ -1316,6 +1325,39 @@ function dayForDate(ctx, ns, date) {
   return "rest";
 }
 
+// Lista de la compra de la semana (lunes a domingo) que contiene `date`: la propuesta de cada
+// día con su tipo de día y las variantes que se hayan elegido («Otra propuesta», «Otro plato»).
+function weekShoppingList(ctx, ns, date) {
+  const profile = (ctx && ctx.state && ctx.state.profile) || {};
+  const variants = isObj(ns.variants) ? ns.variants : {};
+  const plans = weekDatesOf(date).map(function (day) {
+    return buildPlan(ns, profile, day, dayForDate(ctx, ns, day), isObj(variants[day]) ? variants[day] : undefined);
+  });
+  return buildShoppingList(plans);
+}
+
+// Comida escrita → filas de la vista previa (con una clave estable para el DOM).
+// Comida escrita → { items: filas de la vista previa, skipped: bebidas sin calorías apreciables }.
+function foodTextItems(ns, text) {
+  const parsed = parseFoodText(text, allFoods(ns));
+  const skipped = parsed.filter(function (item) { return item.negligible; }).map(function (item) { return item.text; });
+  const items = parsed.filter(function (item) { return !item.negligible; }).map(function (item, index) {
+    const food = item.foodId ? findFood(ns, item.foodId) : null;
+    return {
+      key: "t" + index,
+      text: item.text,
+      foodId: food ? food.id : "",
+      grams: food ? clamp(Math.round(num(item.grams, food.base)), 1, MAX_GRAMS) : 0,
+      level: food ? item.level : "",
+      confidence: food ? item.confidence : 0,
+      estimated: !!item.estimated,
+      suggestions: asArray(item.suggestions).filter(function (id) { return !!findFood(ns, id); }),
+      edited: false
+    };
+  });
+  return { items: items, skipped: skipped };
+}
+
 export function nutritionSummary(ctx) {
   const ns = getNs(ctx);
   const date = ctx && validDate(ctx.date) ? ctx.date : todayISO();
@@ -1677,7 +1719,8 @@ export const __test = {
   customAllergyTokens, customAllergenIds, customAllergyMatch, foodAllergenConflicts, foodTraceConflicts,
   buildPlan, calibrate, canLead, entryMacros, summaryForDate, addWater, undoWater, waterMl, recentFoods,
   copyLogDay, parseFreeMeal, remainingSuggestions, weeklySummary, productFromOff, mapOffTags, lookupBarcode, productAllergyCheck,
-  validDate, shiftDate, todayISO, norm, escapeHTML, inferredCustomAllergens, logEntryFor, macroKcalGap
+  validDate, shiftDate, todayISO, norm, escapeHTML, inferredCustomAllergens, logEntryFor, macroKcalGap,
+  weekShoppingList, foodTextItems, dayForDate
 };
 
 // ---------------------------------------------------------------------------
@@ -1724,6 +1767,7 @@ export function mount(root, ctx) {
   let announceTimer = 0;
   let navObserver = null;
   let planCache = null;
+  let shopCache = null;
   const els = { section: null, head: null, nav: null, live: null, notice: null, main: null, navActive: null, headMode: "" };
 
   const ui = {
@@ -1737,6 +1781,10 @@ export function mount(root, ctx) {
     logDate: validDate(ctx.date) ? ctx.date : todayISO(),
     logMeal: mealForNow(new Date()),
     weekEnd: validDate(ctx.date) ? ctx.date : todayISO(),
+    shopWeek: weekStartOf(validDate(ctx.date) ? ctx.date : todayISO()),
+    shopStatus: "",
+    foodText: { text: "", meal: "", items: null, skipped: [], fresh: false },
+    freeDraft: null,
     copyFrom: "",
     notice: null,
     undo: null,
@@ -2436,10 +2484,11 @@ export function mount(root, ctx) {
       "<label class=\"nutri-field\" for=\"nutri-log-food\">Alimento<select id=\"nutri-log-food\" name=\"foodId\" data-region=\"foodopts\">" + foodOptionsHTML("") + "</select></label>" +
       "<label class=\"nutri-field\" for=\"nutri-log-grams\">Cantidad (g)<input id=\"nutri-log-grams\" name=\"grams\" type=\"number\" inputmode=\"decimal\" min=\"1\" max=\"5000\" step=\"1\" value=\"100\"></label>" +
       "</div><p class=\"nutri-form-error\" data-form-error role=\"alert\"></p><button class=\"fx-btn fx-btn-gold\" type=\"submit\">Añadir al registro</button></form></div>" +
+      foodTextCardHTML() +
       "<details class=\"fx-flat nutri-card nutri-folds\" data-key=\"free\"" + (ui.open.free ? " open" : "") + "><summary>Comida libre (kcal y macros a mano)</summary>" +
       "<form class=\"nutri-form\" data-form=\"free-meal\" aria-label=\"Comida libre\" novalidate><p class=\"muted\">Para algo que no esté en el catálogo, escribe el total de lo que comiste (no por 100 g). Suma a tus totales del día.</p>" +
-      "<div class=\"nutri-grid2\"><label class=\"nutri-field\" for=\"free-name\">Nombre (opcional)<input id=\"free-name\" name=\"name\" type=\"text\" maxlength=\"80\" placeholder=\"Comida libre\"></label>" +
-      "<label class=\"nutri-field\" for=\"free-meal\">Comida<select id=\"free-meal\" name=\"meal\">" + slotOptionsHTML(ui.logMeal) + "</select></label></div>" +
+      "<div class=\"nutri-grid2\"><label class=\"nutri-field\" for=\"free-name\">Nombre (opcional)<input id=\"free-name\" name=\"name\" type=\"text\" maxlength=\"80\" placeholder=\"Comida libre\"" + (ui.freeDraft ? " value=\"" + esc(ui.freeDraft.name) + "\"" : "") + "></label>" +
+      "<label class=\"nutri-field\" for=\"free-meal\">Comida<select id=\"free-meal\" name=\"meal\">" + slotOptionsHTML(ui.freeDraft ? ui.freeDraft.meal : ui.logMeal) + "</select></label></div>" +
       "<div class=\"nutri-grid4\"><label class=\"nutri-field\" for=\"free-kcal\">Energía (kcal)<input id=\"free-kcal\" name=\"kcal\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"10000\" step=\"1\"></label>" +
       "<label class=\"nutri-field\" for=\"free-protein\">Proteína (g)<input id=\"free-protein\" name=\"protein\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"1000\" step=\"0.1\"></label>" +
       "<label class=\"nutri-field\" for=\"free-carbs\">Hidratos (g)<input id=\"free-carbs\" name=\"carbs\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"1000\" step=\"0.1\"></label>" +
@@ -2497,6 +2546,181 @@ export function mount(root, ctx) {
       water +
       "<div class=\"fx-flat nutri-card\"><h4>Día a día</h4><div class=\"nutri-table-wrap\" role=\"region\" aria-label=\"Tabla de los últimos 7 días\" tabindex=\"0\"><table class=\"nutri-table nutri-week-table\"><caption class=\"nutri-sr\">Calorías, macros y agua de cada día, con su objetivo de calorías</caption><thead><tr><th scope=\"col\">Día</th><th scope=\"col\">Tipo</th><th scope=\"col\">kcal / objetivo</th><th scope=\"col\">Proteína</th><th scope=\"col\">Hidratos</th><th scope=\"col\">Grasas</th><th scope=\"col\">Agua</th><th scope=\"col\"><span class=\"nutri-sr\">Acción</span></th></tr></thead><tbody>" + rows + "</tbody></table></div></div>" +
       "</section>";
+  }
+
+  // --- Compra -------------------------------------------------------------------------------------
+
+  const SHOP_RANGE = 8; // semanas que se puede ir hacia atrás o hacia delante
+
+  function shopWeekKey() { return weekStartOf(ui.shopWeek) || weekStartOf(currentDate()); }
+
+  // Siete propuestas por semana: se calculan una vez por pintado y las reutilizan las casillas.
+  function shopList() {
+    const key = shopWeekKey();
+    if (!shopCache || shopCache.key !== key) shopCache = { key: key, list: weekShoppingList(ctx, ns, key) };
+    return shopCache.list;
+  }
+
+  // «2 al 8 de marzo» o «30 de marzo al 5 de abril».
+  function weekRangeText(start) {
+    const dates = weekDatesOf(start);
+    if (!dates.length) return "";
+    const a = new Date(dates[0] + "T12:00:00");
+    const b = new Date(dates[6] + "T12:00:00");
+    try {
+      const dayOnly = new Intl.DateTimeFormat("es-ES", { day: "numeric" });
+      const full = new Intl.DateTimeFormat("es-ES", { day: "numeric", month: "long" });
+      return (a.getMonth() === b.getMonth() ? dayOnly.format(a) : full.format(a)) + " al " + full.format(b);
+    } catch (error) { return dates[0] + " al " + dates[6]; }
+  }
+
+  function shopCountText(progress) {
+    if (progress.complete) return "Todo comprado: " + progress.total + " de " + progress.total;
+    return progress.done + " de " + progress.total + (progress.total === 1 ? " producto comprado" : " productos comprados");
+  }
+  function shopMeterLabel(progress) {
+    return "Comprados " + progress.done + " de " + progress.total + " (" + Math.round(progress.pct * 100) + " %)";
+  }
+  function shopBadgeText(done, total) { return done >= total ? "Completo" : done + " de " + total; }
+
+  function shopRingHTML(progress) {
+    const key = "v:shop";
+    return "<svg class=\"fx-ring\" viewBox=\"0 0 44 44\" aria-hidden=\"true\" focusable=\"false\" style=\"--pct:" + round3(ui.prevPct[key] || 0) + "\" data-pct-key=\"" + key + "\" data-pct=\"" + round3(progress.pct) + "\"><circle class=\"fx-ring-track\" cx=\"22\" cy=\"22\" r=\"19\"></circle><circle class=\"fx-ring-arc\" cx=\"22\" cy=\"22\" r=\"19\" pathLength=\"1\"></circle></svg>";
+  }
+
+  // Casilla real (enfocable, se lee como «casilla») con un check SVG que se dibuja al marcarla.
+  function shopItemHTML(item, set, n) {
+    const on = set.has(item.id);
+    const id = "nutri-shop-" + n;
+    const p = item.purchase;
+    const note = [p.note, item.days === 1 ? "para 1 día" : "para " + item.days + " días"].filter(Boolean).join(" · ");
+    return "<li class=\"nutri-shop-item" + (on ? " is-done" : "") + "\" data-shop-item=\"" + esc(item.id) + "\">" +
+      "<input class=\"nutri-shop-input\" id=\"" + id + "\" type=\"checkbox\" data-action=\"shop-toggle\" data-food-id=\"" + esc(item.id) + "\"" + checked(on) + ">" +
+      "<label class=\"nutri-shop-label\" for=\"" + id + "\"><span class=\"nutri-shop-box\" aria-hidden=\"true\"><svg class=\"nutri-shop-tick\" viewBox=\"0 0 24 24\" focusable=\"false\"><path d=\"M5 12.5l4.5 4.5L19 7.5\"></path></svg></span>" +
+      "<span class=\"nutri-shop-text\"><span class=\"nutri-shop-name\">" + esc(item.name) + "</span><span class=\"nutri-shop-qty\">" + esc(p.text) + "</span>" +
+      (note ? "<span class=\"nutri-shop-note\">" + esc(note) + "</span>" : "") + "</span></label></li>";
+  }
+
+  function shopGroupHTML(section, set, start) {
+    const done = section.items.filter(function (item) { return set.has(item.id); }).length;
+    const hid = "nutri-shop-h-" + slug(section.id);
+    return "<div class=\"fx-flat nutri-card nutri-shop-group" + (done >= section.items.length ? " is-complete" : "") + "\" role=\"group\" aria-labelledby=\"" + hid + "\" data-shop-section=\"" + esc(section.id) + "\">" +
+      "<div class=\"nutri-shop-group-head\"><h4 id=\"" + hid + "\">" + esc(section.label) + "</h4><span class=\"nutri-badge\" data-shop-badge>" + esc(shopBadgeText(done, section.items.length)) + "</span></div>" +
+      "<ul class=\"nutri-shop-list\">" + section.items.map(function (item, i) { return shopItemHTML(item, set, start + i); }).join("") + "</ul></div>";
+  }
+
+  function renderShopping() {
+    const key = shopWeekKey();
+    const offset = weeksBetween(weekStartOf(currentDate()), key);
+    const list = shopList();
+    const checkedIds = checkedFor(ns.shopping, key);
+    const set = new Set(checkedIds);
+    const progress = shoppingProgress(list, checkedIds);
+    const nav = "<div class=\"nutri-date-nav nutri-shop-nav\" role=\"group\" aria-label=\"Cambiar de semana\">" +
+      "<button class=\"fx-btn fx-btn-ghost nutri-btn-small\" type=\"button\" data-action=\"shop-week\" data-by=\"-1\" aria-label=\"Semana anterior\"" + (offset <= -SHOP_RANGE ? " disabled" : "") + ">‹</button>" +
+      "<button class=\"fx-btn fx-btn-ghost nutri-btn-small\" type=\"button\" data-action=\"shop-week\" data-by=\"0\"" + (offset === 0 ? " disabled" : "") + ">Esta semana</button>" +
+      "<button class=\"fx-btn fx-btn-ghost nutri-btn-small\" type=\"button\" data-action=\"shop-week\" data-by=\"1\" aria-label=\"Semana siguiente\"" + (offset >= SHOP_RANGE ? " disabled" : "") + ">›</button></div>";
+    const head = sectionHead("Compra", "nutri-shop-title", "Lista de la compra", "Semana del " + weekRangeText(key) + (offset === 0 ? " (esta semana)" : "") + ". Sale de tus propuestas de lunes a domingo, con los platos que hayas cambiado.", nav);
+    if (!list.count) {
+      return "<section class=\"nutri-view\" aria-labelledby=\"nutri-shop-title\">" + head +
+        "<div class=\"fx-flat nutri-card nutri-empty\"><h4>No hay lista para esta semana</h4><p>La lista se hace con las propuestas de cada día y ahora no hay ninguna. Revisa tus preferencias (dieta, alimentos disponibles y alergias) para que FitLife pueda proponerte comidas.</p><button class=\"fx-btn fx-btn-gold\" type=\"button\" data-action=\"edit-prefs\">Revisar preferencias</button></div>" +
+        "</section>";
+    }
+    let n = 0;
+    const groups = list.sections.map(function (section) {
+      const html = shopGroupHTML(section, set, n);
+      n += section.items.length;
+      return html;
+    }).join("");
+    return "<section class=\"nutri-view\" aria-labelledby=\"nutri-shop-title\">" + head +
+      "<div class=\"fx-flat nutri-card nutri-shop-summary" + (progress.complete ? " is-complete" : "") + "\">" +
+        "<div class=\"nutri-shop-meter\" role=\"img\" data-shop-meter aria-label=\"" + esc(shopMeterLabel(progress)) + "\">" + shopRingHTML(progress) +
+        "<span class=\"nutri-shop-meter-body\" aria-hidden=\"true\"><strong data-shop-done>" + progress.done + "</strong><small>/ " + progress.total + "</small></span></div>" +
+        "<div class=\"nutri-shop-sumtext\"><p class=\"nutri-shop-count\" data-shop-count>" + esc(shopCountText(progress)) + "</p><p class=\"muted\">Cantidades orientativas para 7 días, redondeadas a lo que se vende. Marca lo que ya tengas en casa o en el carro.</p></div>" +
+        "<div class=\"nutri-actions nutri-shop-share\"><button class=\"fx-btn fx-btn-ghost\" type=\"button\" data-action=\"shop-copy\">Copiar</button><button class=\"fx-btn fx-btn-gold\" type=\"button\" data-action=\"shop-share\">Compartir lista</button></div>" +
+        "<p class=\"nutri-shop-status\" data-shop-status" + (ui.shopStatus ? "" : " hidden") + ">" + esc(ui.shopStatus) + "</p>" +
+        "<div class=\"nutri-shop-fallback\" data-shop-fallback hidden><label class=\"nutri-field\" for=\"nutri-shop-text\">Texto de la lista: selecciónalo y cópialo<textarea id=\"nutri-shop-text\" rows=\"8\" readonly></textarea></label></div>" +
+      "</div>" +
+      "<div class=\"nutri-shop-groups\">" + groups + "</div>" +
+      "<p class=\"nutri-source-note\">Arroz, pasta y otros cereales se indican en seco y la carne en crudo, aunque el plan los pese ya cocinados. Revisa lo que tienes en casa antes de salir.</p>" +
+      "</section>";
+  }
+
+  // --- Comida escrita («2 huevos y una tostada con aceite») --------------------------------------
+
+  function textFood(item) { return item && item.foodId ? findFood(ns, item.foodId) : null; }
+  function textItems() { return Array.isArray(ui.foodText.items) ? ui.foodText.items : []; }
+  function textKnown() { return textItems().filter(function (item) { return !!textFood(item); }); }
+  function textItemByKey(key) { return textItems().filter(function (item) { return item.key === key; })[0] || null; }
+  // «café», «té» y «agua» → texto entre comillas españolas con «y» al final.
+  function quoteList(texts) {
+    const q = texts.map(function (t) { return "«" + t + "»"; });
+    return q.length > 1 ? q.slice(0, -1).join(", ") + " y " + q[q.length - 1] : (q[0] || "");
+  }
+  function addTextLabel(count) { return count === 1 ? "Añadir 1 alimento" : "Añadir " + count + " alimentos"; }
+
+  function textRowText(item) {
+    const food = textFood(item);
+    if (!food) return "No está en el catálogo. Elige un alimento parecido o pásalo a comida libre.";
+    const m = itemMacros(food, item.grams);
+    return fmt(m.kcal) + " kcal · " + macroLine(m, true);
+  }
+
+  function textTotalText() {
+    const known = textKnown();
+    const unknown = textItems().length - known.length;
+    const totals = known.reduce(function (sum, item) { return addTotals(sum, itemMacros(textFood(item), item.grams)); }, zeroTotals());
+    return (known.length ? (known.length === 1 ? "1 alimento reconocido" : known.length + " alimentos reconocidos") + " · " + fmt(totals.kcal) + " kcal" : "Ningún alimento reconocido") +
+      (unknown ? " · " + (unknown === 1 ? "1 sin reconocer" : unknown + " sin reconocer") : "") + ".";
+  }
+
+  function textItemHTML(item, index) {
+    const food = textFood(item);
+    const id = "nutri-text-" + item.key;
+    const quoted = "«" + item.text + "»";
+    const similar = item.suggestions.filter(function (foodId) { return !food || foodId !== food.id; }).map(function (foodId) { return findFood(ns, foodId); }).filter(Boolean);
+    const options = (food ? "" : "<option value=\"\">Elige un alimento…</option>") +
+      (similar.length ? "<optgroup label=\"Parecidos\">" + similar.map(function (s) { return "<option value=\"" + esc(s.id) + "\">" + esc(s.name) + "</option>"; }).join("") + "</optgroup>" : "") +
+      foodOptionsHTML(food ? food.id : "");
+    const badges = !food
+      ? "<span class=\"nutri-badge nutri-text-flag\">No reconocido</span>"
+      : (item.level && item.level !== "alta" && !item.picked ? "<span class=\"nutri-badge nutri-badge-soft\">Revisa el alimento</span>" : "") +
+        (item.estimated && !item.edited ? "<span class=\"nutri-badge nutri-badge-soft\">Cantidad estimada</span>" : "");
+    return "<li class=\"fx-flat nutri-text-item" + (food ? "" : " is-unknown") + "\" data-text-key=\"" + esc(item.key) + "\"" + (ui.foodText.fresh ? " data-enter style=\"--i:" + Math.min(index, 8) + "\"" : "") + ">" +
+      "<div class=\"nutri-text-top\"><p class=\"nutri-text-quote\"><span class=\"nutri-sr\">Has escrito: </span><span class=\"nutri-text-said\">" + esc(quoted) + "</span></p>" +
+      "<button class=\"fx-btn fx-btn-ghost nutri-btn-small\" type=\"button\" data-action=\"text-remove\" data-key=\"" + esc(item.key) + "\" aria-label=\"Quitar " + esc(quoted) + "\">Quitar</button></div>" +
+      (badges ? "<p class=\"nutri-text-badges\">" + badges + "</p>" : "") +
+      "<label class=\"nutri-field\" for=\"" + id + "-food\">Alimento<select id=\"" + id + "-food\" data-action=\"text-food\" data-key=\"" + esc(item.key) + "\">" + options + "</select></label>" +
+      "<div class=\"nutri-text-fields\">" +
+      (food ? "<label class=\"nutri-field nutri-text-grams\" for=\"" + id + "-grams\">Gramos<input id=\"" + id + "-grams\" type=\"number\" inputmode=\"decimal\" min=\"1\" max=\"5000\" step=\"1\" value=\"" + esc(valueOf(item.grams)) + "\" data-action=\"text-grams\" data-key=\"" + esc(item.key) + "\"></label>" : "") +
+      "<p class=\"muted nutri-text-macros\" data-region=\"textrow:" + esc(item.key) + "\">" + esc(textRowText(item)) + "</p>" +
+      (food ? "" : "<button class=\"fx-btn nutri-btn-small\" type=\"button\" data-action=\"text-free\" data-key=\"" + esc(item.key) + "\">Pasar a comida libre</button>") + "</div>" +
+      "<p class=\"nutri-row-error\" id=\"" + id + "-err\" role=\"alert\" hidden></p></li>";
+  }
+
+  function textPreviewInner() {
+    const items = textItems();
+    if (!items.length) return "";
+    const known = textKnown();
+    const skipped = asArray(ui.foodText.skipped);
+    return "<div class=\"nutri-text-head\"><h4 id=\"nutri-text-preview-title\" tabindex=\"-1\">Revisa antes de añadir</h4>" +
+      "<p class=\"muted\" data-region=\"texttotal\">" + esc(textTotalText()) + "</p></div>" +
+      "<ul class=\"nutri-text-list\">" + items.map(textItemHTML).join("") + "</ul>" +
+      (skipped.length ? "<p class=\"muted nutri-text-skip\">No se suma " + esc(quoteList(skipped)) + ": sin calorías apreciables.</p>" : "") +
+      "<div class=\"nutri-actions\"><button class=\"fx-btn fx-btn-ghost\" type=\"button\" data-action=\"text-discard\">Descartar</button>" +
+      "<button class=\"fx-btn fx-btn-gold\" type=\"button\" data-action=\"text-add\"" + (known.length ? "" : " disabled") + ">" + esc(addTextLabel(known.length)) + "</button></div>";
+  }
+
+  function foodTextCardHTML() {
+    const t = ui.foodText;
+    return "<div class=\"fx-flat nutri-card nutri-text-card\"><h3 id=\"nutri-text-title\">Escribe lo que has comido</h3>" +
+      "<form class=\"nutri-form\" data-form=\"food-text\" aria-labelledby=\"nutri-text-title\" novalidate>" +
+      "<label class=\"nutri-field\" for=\"nutri-text\">Qué has comido<textarea id=\"nutri-text\" name=\"text\" rows=\"3\" maxlength=\"" + FOOD_TEXT_LIMITS.maxText + "\" placeholder=\"2 huevos y una tostada con aceite\" autocomplete=\"off\" aria-describedby=\"nutri-text-help\">" + esc(t.text) + "</textarea></label>" +
+      "<p class=\"muted nutri-text-help\" id=\"nutri-text-help\">Separa con comas, «y» o «con». Admite cantidades como «150 g de arroz», «medio plátano» o «un vaso de leche»; sin cantidad se usa una ración habitual.</p>" +
+      "<div class=\"nutri-text-row\"><label class=\"nutri-field\" for=\"nutri-text-meal\">Comida<select id=\"nutri-text-meal\" name=\"meal\">" + slotOptionsHTML(validMeal(t.meal) || ui.logMeal) + "</select></label>" +
+      "<button class=\"fx-btn fx-btn-gold\" type=\"submit\">Revisar alimentos</button></div>" +
+      "<p class=\"nutri-form-error\" data-form-error role=\"alert\"></p></form>" +
+      "<div class=\"nutri-text-preview\" data-region=\"textpreview\">" + textPreviewInner() + "</div></div>";
   }
 
   // --- Alimentos -------------------------------------------------------------------
@@ -2568,7 +2792,7 @@ export function mount(root, ctx) {
     const catalog = FOODS.slice().sort(function (a, b) { const ga = groupKeys.indexOf(a.group); const gb = groupKeys.indexOf(b.group); return ga === gb ? a.name.localeCompare(b.name, "es") : ga - gb; });
     return "<section class=\"nutri-view\" aria-labelledby=\"nutri-foods-title\">" +
       sectionHead("Despensa", "nutri-foods-title", "Alimentos y etiquetas", "El catálogo es orientativo. Revisa siempre el envase y las etiquetas del producto que compres.") +
-      "<div class=\"fx-flat nutri-card\"><h4>Código de barras</h4><p class=\"muted\">Consulta Open Food Facts. Si el producto no aparece o faltan datos, puedes completarlo a mano con la etiqueta.</p><form class=\"nutri-form\" data-form=\"barcode-search\" aria-label=\"Buscar por código de barras\" novalidate><label class=\"nutri-field\" for=\"nutri-barcode\">Código de barras (8–14 dígitos)<input id=\"nutri-barcode\" name=\"barcode\" type=\"text\" inputmode=\"numeric\" autocomplete=\"off\" value=\"" + esc(ui.barcode.barcode || "") + "\" maxlength=\"14\"></label><p class=\"nutri-form-error\" data-form-error role=\"alert\"></p><button class=\"fx-btn fx-btn-gold\" type=\"submit\">Buscar producto</button></form><div data-region=\"barcode\">" + renderBarcodeStatus() + "</div></div>" +
+      "<div class=\"fx-flat nutri-card\"><h4>Código de barras</h4><p class=\"muted\">Escanéalo con la cámara o escribe los números. Se consulta Open Food Facts (solo se envía el código); si el producto no aparece o faltan datos, puedes completarlo a mano con la etiqueta.</p><form class=\"nutri-form\" data-form=\"barcode-search\" aria-label=\"Buscar por código de barras\" novalidate><label class=\"nutri-field\" for=\"nutri-barcode\">Código de barras (8–14 dígitos)<input id=\"nutri-barcode\" name=\"barcode\" type=\"text\" inputmode=\"numeric\" autocomplete=\"off\" value=\"" + esc(ui.barcode.barcode || "") + "\" maxlength=\"14\"></label><p class=\"nutri-form-error\" data-form-error role=\"alert\"></p><div class=\"nutri-actions nutri-barcode-actions\"><button class=\"fx-btn nutri-scan-open\" type=\"button\" data-action=\"scan-open\" aria-haspopup=\"dialog\"><svg class=\"nutri-scan-icon\" viewBox=\"0 0 24 24\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 9v6M10 9v6M13 9v6M17 9v6\"></path></svg>Escanear con la cámara</button><button class=\"fx-btn fx-btn-gold\" type=\"submit\">Buscar producto</button></div></form><div data-region=\"barcode\">" + renderBarcodeStatus() + "</div></div>" +
       "<details class=\"fx-flat nutri-card nutri-folds\" data-key=\"manual\"" + (ui.open.manual ? " open" : "") + "><summary>Añadir un alimento a mano</summary>" + renderFoodForm({ mode: "manual", prefix: "man", heading: "Nuevo alimento", submit: "Guardar en mis alimentos", source: "manual" }) + "</details>" +
       sectionHead("Mis alimentos", "nutri-custom-title", "Personalizados", "", "<span class=\"nutri-badge\">" + custom.length + "</span>") +
       (custom.length ? "<div class=\"nutri-food-grid\">" + custom.map(function (food) { return renderFoodCard(food, true); }).join("") + "</div>" : "<p class=\"muted\">Todavía no has añadido alimentos. Los productos de código de barras y los manuales aparecerán aquí.</p>") +
@@ -2697,7 +2921,7 @@ export function mount(root, ctx) {
 
   // --- Estructura general ------------------------------------------------------------------
 
-  const NAV_ITEMS = [["today", "Hoy"], ["log", "Registro"], ["week", "Semana"], ["foods", "Alimentos"], ["targets", "Objetivos"], ["supplements", "Suplementos"], ["prefs", "Preferencias"]];
+  const NAV_ITEMS = [["today", "Hoy"], ["log", "Registro"], ["week", "Semana"], ["shopping", "Compra"], ["foods", "Alimentos"], ["targets", "Objetivos"], ["supplements", "Suplementos"], ["prefs", "Preferencias"]];
 
   // Las pestañas se crean una sola vez: syncNav() solo cambia la activa y desliza el indicador.
   function navHTML() {
@@ -2805,6 +3029,7 @@ export function mount(root, ctx) {
       case "onboarding": return renderOnboarding();
       case "log": return renderLog();
       case "week": return renderWeek();
+      case "shopping": return renderShopping();
       case "foods": return renderFoods();
       case "targets": return renderTargets();
       case "supplements": return renderSupplements();
@@ -2897,6 +3122,7 @@ export function mount(root, ctx) {
     const saved = options.focus ? null : captureFocus();
     const onboarding = ui.view === "onboarding";
     planCache = null;
+    shopCache = null;
     els.section.setAttribute("data-view", ui.view);
     // La cabecera solo se rehace al entrar o salir de la configuración; los anillos se actualizan aparte.
     const mode = onboarding ? "o" : "n";
@@ -2936,6 +3162,12 @@ export function mount(root, ctx) {
     if (name === "foodopts") { const select = regionElement("foodopts"); return foodOptionsHTML(select ? select.value : ""); }
     if (name === "copyinfo") return esc(copyInfoInner(copyFromDate(logDate())));
     if (name === "barcode") return renderBarcodeStatus();
+    if (name === "textpreview") return textPreviewInner();
+    if (name === "texttotal") return esc(textTotalText());
+    if (name.indexOf("textrow:") === 0) {
+      const item = textItemByKey(name.slice(8));
+      return item ? esc(textRowText(item)) : null;
+    }
     if (name === "targetwarn") return targetWarnHTML(readManualTargets());
     if (name === "planwhy") return planWhyHTML(planNow());
     if (name === "plan") return planNow().meals.map(function (meal, index) { return renderMealCard(meal, index); }).join("");
@@ -3341,6 +3573,12 @@ export function mount(root, ctx) {
     const result = parseFreeMeal({ name: data.get("name"), meal: data.get("meal"), kcal: data.get("kcal"), protein: data.get("protein"), carbs: data.get("carbs"), fat: data.get("fat") });
     if (!result.ok) { formError(form, result.message, result.field); return; }
     const date = logDate();
+    // El nombre que trajo «Pasar a comida libre» no debe quedarse como valor por defecto tras añadir.
+    if (ui.freeDraft) {
+      ui.freeDraft = null;
+      const nameField = form.querySelector("[name=\"name\"]");
+      if (nameField && "defaultValue" in nameField) nameField.defaultValue = "";
+    }
     appendEntries(date, [result.entry]);
     afterAdd(date, [result.entry], "Añadido al registro: " + result.entry.name + ", " + fmt(result.entry.kcal) + " kcal." + (result.warning ? " " + result.warning : ""), null, form);
   }
@@ -3785,15 +4023,311 @@ export function mount(root, ctx) {
     render({ focus: ".nutri-main [tabindex=\"-1\"]" });
   }
 
+  // --- Comida escrita: revisar y añadir ------------------------------------------------------------------
+
+  function textMeal() {
+    const select = root.querySelector("#nutri-text-meal");
+    return (select && validMeal(select.value)) || validMeal(ui.foodText.meal) || selectedMeal();
+  }
+
+  function handleFoodText(form) {
+    const data = new FormData(form);
+    const text = String(data.get("text") || "").replace(/\s+/g, " ").trim();
+    const meal = validMeal(String(data.get("meal") || "")) || selectedMeal();
+    if (!text) { formError(form, "Escribe qué has comido; por ejemplo, «2 huevos y una tostada con aceite».", "text"); return; }
+    if (text.length > FOOD_TEXT_LIMITS.maxText) { formError(form, "El texto es demasiado largo: como máximo " + FOOD_TEXT_LIMITS.maxText + " caracteres.", "text"); return; }
+    const parsed = foodTextItems(ns, text);
+    const items = parsed.items;
+    const skipped = parsed.skipped;
+    if (!items.length && skipped.length) { formError(form, quoteList(skipped) + (skipped.length === 1 ? " no tiene" : " no tienen") + " calorías apreciables: no hace falta añadir nada.", "text"); return; }
+    if (!items.length) { formError(form, "No he encontrado alimentos en el texto. Sepáralos con comas o «y».", "text"); return; }
+    ui.foodText = { text: text, meal: meal, items: items, skipped: skipped, fresh: true };
+    updateRegions(["textpreview"]);
+    ui.foodText.fresh = false;
+    const known = textKnown().length;
+    const unknown = items.length - known;
+    focusElement(firstFocusable("#nutri-text-preview-title"));
+    announce((known === 1 ? "1 alimento reconocido" : known + " alimentos reconocidos") + (unknown ? " y " + (unknown === 1 ? "1 sin reconocer" : unknown + " sin reconocer") : "") + "." + (skipped.length ? " " + quoteList(skipped) + " no se suma: sin calorías apreciables." : "") + " Revisa las cantidades y pulsa «" + addTextLabel(known) + "».");
+    haptic(unknown ? "warning" : "light");
+  }
+
+  // Cambiar el alimento de una fila: si no se han tocado los gramos, se recalculan con el texto original.
+  function handleTextFood(select) {
+    const item = textItemByKey(select.getAttribute("data-key") || "");
+    const food = findFood(ns, String(select.value || ""));
+    if (!item || !food) return;
+    item.foodId = food.id;
+    item.picked = true;
+    if (!item.edited || !(item.grams >= 1)) {
+      const grams = estimateGrams(item.text, food, allFoods(ns));
+      item.grams = clamp(Math.round(num(grams, food.base)), 1, MAX_GRAMS);
+    }
+    updateRegions(["textpreview"]);
+    announce(item.text + ": " + food.name + ", " + fmt(item.grams) + " g.");
+  }
+
+  function handleTextGrams(input) {
+    const item = textItemByKey(input.getAttribute("data-key") || "");
+    if (!item) return;
+    const grams = num(input.value, 0);
+    if (!(grams >= 1 && grams <= MAX_GRAMS)) { showRowError(input, "Introduce una cantidad entre 1 y 5000 g."); return; }
+    clearRowError(input);
+    item.grams = Math.round(grams);
+    item.edited = true;
+    updateRegions(["textrow:" + item.key, "texttotal"]);
+  }
+
+  function removeTextItem(key) {
+    const items = textItems();
+    const index = items.findIndex(function (item) { return item.key === key; });
+    if (index < 0) return null;
+    const removed = items.splice(index, 1)[0];
+    if (!items.length) ui.foodText.items = null;
+    return { item: removed, next: items[Math.min(index, items.length - 1)] || null };
+  }
+
+  function handleTextRemove(key) {
+    const result = removeTextItem(key);
+    if (!result) return;
+    const focus = result.next ? "[data-action=\"text-remove\"][data-key=\"" + cssAttr(result.next.key) + "\"]" : "#nutri-text";
+    updateRegions(["textpreview"], focus);
+    focusElement(firstFocusable([focus, "#nutri-text"]));
+    announce("Quitado: «" + result.item.text + "».");
+  }
+
+  function handleTextDiscard() {
+    ui.foodText = { text: ui.foodText.text, meal: ui.foodText.meal, items: null, skipped: [], fresh: false };
+    updateRegions(["textpreview"], "#nutri-text");
+    focusElement(firstFocusable("#nutri-text"));
+    announce("Vista previa descartada. No se ha añadido nada.");
+  }
+
+  // Lo que no está en el catálogo pasa a «Comida libre» con su nombre y la comida elegida.
+  function handleTextToFree(key) {
+    const item = textItemByKey(key);
+    if (!item) return;
+    const meal = textMeal();
+    const name = (item.text.charAt(0).toUpperCase() + item.text.slice(1)).slice(0, 80);
+    removeTextItem(key);
+    ui.open.free = true;
+    ui.freeDraft = { name: name, meal: meal };
+    const details = root.querySelector("details[data-key=\"free\"]");
+    if (!details || !els.section) { render({ focus: "#free-kcal" }); announce("Escribe las kcal de «" + item.text + "» en «Comida libre»."); return; }
+    updateRegions(["textpreview"]);
+    details.open = true;
+    const nameField = details.querySelector("#free-name");
+    const mealField = details.querySelector("#free-meal");
+    if (nameField) nameField.value = name;
+    if (mealField) mealField.value = meal;
+    const kcal = details.querySelector("#free-kcal");
+    if (kcal) {
+      focusElement(kcal);
+      if (typeof kcal.scrollIntoView === "function") kcal.scrollIntoView({ block: "center", behavior: motionOn() ? "smooth" : "auto" });
+    }
+    pop(details);
+    announce("«" + item.text + "» pasa a «Comida libre». Escribe sus kcal y pulsa «Añadir comida libre».");
+  }
+
+  function handleTextAdd() {
+    const items = textKnown();
+    if (!items.length) { announce("No hay alimentos reconocidos que añadir."); return; }
+    const bad = items.filter(function (item) { return !(num(item.grams, 0) >= 1 && num(item.grams, 0) <= MAX_GRAMS); })[0];
+    if (bad) {
+      const input = root.querySelector("#nutri-text-" + bad.key + "-grams");
+      if (input) { showRowError(input, "Introduce una cantidad entre 1 y 5000 g."); focusElement(input); }
+      return;
+    }
+    const meal = textMeal();
+    const date = logDate();
+    const entries = items.map(function (item) { return logEntryFor(textFood(item), item.grams, meal, "text"); });
+    const leftover = textItems().filter(function (item) { return !textFood(item); });
+    appendEntries(date, entries);
+    ui.foodText = { text: leftover.length ? ui.foodText.text : "", meal: meal, items: leftover.length ? leftover : null, skipped: [], fresh: false };
+    const textarea = root.querySelector("#nutri-text");
+    if (textarea && !leftover.length) textarea.value = "";
+    const fallback = leftover.length ? "#nutri-text-preview-title" : "#nutri-text";
+    updateRegions(["textpreview"], fallback);
+    const names = entries.map(function (entry) { return entry.name; });
+    const list = names.length > 1 ? names.slice(0, -1).join(", ") + " y " + names[names.length - 1] : names[0];
+    afterAdd(date, entries, (entries.length === 1 ? "Añadido al registro: " : "Añadidos al registro: ") + list + "." + (leftover.length ? " Quedan " + leftover.length + " sin reconocer en la vista previa." : ""), fallback);
+  }
+
+  // --- Escáner -----------------------------------------------------------------------------------------
+
+  function handleScanOpen(button) {
+    if (!hasDom) return;
+    openScanner({
+      returnFocus: button,
+      onDetect: function (code) {
+        if (!mounted || ui.view !== "foods") return;
+        const form = formByKind("barcode-search");
+        const input = form ? form.querySelector("[name=\"barcode\"]") : null;
+        if (!form || !input) return;
+        input.value = code;
+        ui.barcode.barcode = code;
+        focusElement(input);
+        announce("Código leído: " + code + ". Buscando el producto.");
+        handleBarcodeSearch(form).catch(function () { /* handleBarcodeSearch ya informa del error */ });
+      },
+      onManual: function () {
+        if (!mounted) return;
+        const input = root.querySelector("#nutri-barcode");
+        if (input) focusElement(input);
+        announce("Escribe el código de barras (los números de debajo de las barras) y pulsa «Buscar producto».");
+      }
+    });
+  }
+
+  // --- Compra: casillas, semana, compartir y copiar --------------------------------------------------------
+
+  function shopNameOf(list, id) {
+    for (let i = 0; i < list.sections.length; i += 1) {
+      const found = list.sections[i].items.filter(function (item) { return item.id === id; })[0];
+      if (found) return { item: found, section: list.sections[i] };
+    }
+    return null;
+  }
+
+  function handleShopToggle(input) {
+    const id = input.getAttribute("data-food-id") || "";
+    const key = shopWeekKey();
+    const list = shopList();
+    const where = shopNameOf(list, id);
+    if (!where) return;
+    const before = shoppingProgress(list, checkedFor(ns.shopping, key));
+    const on = toggleShoppingItem(ns.shopping, key, id, !!input.checked);
+    const ok = persist();
+    const after = shoppingProgress(list, checkedFor(ns.shopping, key));
+    if (!!input.checked !== on) input.checked = on;
+    if (!els.section) { render(); return; }
+    const row = typeof input.closest === "function" ? input.closest(".nutri-shop-item") : null;
+    if (row) row.classList.toggle("is-done", on);
+    const meter = root.querySelector("[data-shop-meter]");
+    if (meter) meter.setAttribute("aria-label", shopMeterLabel(after));
+    const done = root.querySelector("[data-shop-done]");
+    if (done) done.textContent = String(after.done);
+    const count = root.querySelector("[data-shop-count]");
+    if (count) count.textContent = shopCountText(after);
+    const ringEl = root.querySelector("[data-pct-key=\"v:shop\"]");
+    if (ringEl) { ringEl.setAttribute("data-pct", String(round3(after.pct))); ring(ringEl, after.pct); ui.prevPct["v:shop"] = after.pct; }
+    const summary = root.querySelector(".nutri-shop-summary");
+    if (summary) summary.classList.toggle("is-complete", after.complete);
+    const group = row && typeof row.closest === "function" ? row.closest("[data-shop-section]") : null;
+    const sBefore = before.sections.filter(function (s) { return s.id === where.section.id; })[0];
+    const sAfter = after.sections.filter(function (s) { return s.id === where.section.id; })[0];
+    if (group && sAfter) {
+      group.classList.toggle("is-complete", sAfter.complete);
+      const badge = group.querySelector("[data-shop-badge]");
+      if (badge) badge.textContent = shopBadgeText(sAfter.done, sAfter.total);
+    }
+    if (!ok) { showNotices(); return; }
+    if (after.complete && !before.complete) {
+      celebrate(summary || group, { count: 18 });
+      if (summary) pop(summary);
+      announce("¡Lista completa! Tienes todo lo de la semana.");
+      return;
+    }
+    haptic("light");
+    if (on && sAfter && sAfter.complete && !(sBefore && sBefore.complete)) {
+      pop(group);
+      announce(where.item.name + ": comprado. Sección «" + where.section.label + "» completa.");
+      return;
+    }
+    announce(where.item.name + (on ? ": comprado. " : ": pendiente. ") + shopCountText(after) + ".");
+  }
+
+  function shopTextNow() {
+    const key = shopWeekKey();
+    return shoppingText(shopList(), checkedFor(ns.shopping, key), "Lista de la compra · semana del " + weekRangeText(key));
+  }
+
+  function setShopStatus(text) {
+    ui.shopStatus = text;
+    const status = root.querySelector("[data-shop-status]");
+    if (status) { status.textContent = text; status.hidden = !text; }
+    announce(text);
+  }
+
+  // Si no se puede copiar solo, se muestra el texto seleccionado para copiarlo a mano.
+  function showShopFallback(text) {
+    const box = root.querySelector("[data-shop-fallback]");
+    const area = box ? box.querySelector("textarea") : null;
+    if (!box || !area) return false;
+    area.value = text;
+    box.hidden = false;
+    focusElement(area);
+    try { area.select(); } catch (error) { /* sin selección */ }
+    return true;
+  }
+
+  async function copyText(text) {
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (error) { /* se prueba el método antiguo */ }
+    if (!hasDom || !els.section || typeof document.execCommand !== "function") return false;
+    const active = document.activeElement;
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.className = "nutri-sr";
+    els.section.appendChild(area);
+    let ok = false;
+    try { area.select(); ok = document.execCommand("copy"); } catch (error) { ok = false; }
+    area.remove();
+    if (active && typeof active.focus === "function") focusElement(active);
+    return !!ok;
+  }
+
+  async function handleShopShare(mode) {
+    if (!shopList().count) return;
+    const text = shopTextNow();
+    const sessionNow = session;
+    if (mode === "share" && typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      try {
+        await navigator.share({ title: "Lista de la compra", text: text });
+        if (mounted && root.__nutriSession === sessionNow) { setShopStatus("Lista compartida."); haptic("success"); }
+        return;
+      } catch (error) {
+        if (error && error.name === "AbortError") { if (mounted) setShopStatus("No se ha compartido la lista."); return; }
+        // Si compartir falla por otro motivo, se copia.
+      }
+    }
+    const copied = await copyText(text);
+    if (!mounted || root.__nutriSession !== sessionNow) return;
+    if (copied) {
+      setShopStatus(mode === "share" ? "Este dispositivo no permite compartir desde aquí: la lista se ha copiado. Pégala en Notas o en un mensaje." : "Lista copiada. Pégala en Notas o en un mensaje.");
+      haptic("success");
+      return;
+    }
+    showShopFallback(text);
+    setShopStatus("No se ha podido copiar automáticamente. Selecciona el texto de la lista y cópialo.");
+    haptic("warning");
+  }
+
+  function handleShopWeek(by) {
+    const base = weekStartOf(currentDate());
+    const next = by === 0 ? base : shiftWeek(shopWeekKey(), by);
+    if (!next || Math.abs(weeksBetween(base, next)) > SHOP_RANGE) return;
+    ui.shopWeek = next;
+    ui.shopStatus = "";
+    render({ fallback: "#nutri-shop-title" });
+    const list = shopList();
+    announce("Semana del " + weekRangeText(next) + ": " + (list.count ? list.count + (list.count === 1 ? " producto." : " productos.") : "sin lista."));
+  }
+
   // --- Navegación ----------------------------------------------------------------------------------------------
 
-  const VIEW_TITLES = { today: "Hoy", log: "Registro", week: "Semana", foods: "Alimentos", targets: "Objetivos", supplements: "Suplementos" };
+  const VIEW_TITLES = { today: "Hoy", log: "Registro", week: "Semana", shopping: "Compra", foods: "Alimentos", targets: "Objetivos", supplements: "Suplementos" };
 
   // Cambia de vista con transición lateral (adelante/atrás según el orden de las pestañas).
   function goTo(view, focus, before) {
     const from = VIEWS.indexOf(ui.view);
     const to = VIEWS.indexOf(view);
     const run = function () {
+      closeScanner("navigation");
       ui.view = view;
       ns.ui.view = view;
       ui.notice = null;
@@ -3801,6 +4335,7 @@ export function mount(root, ctx) {
       ui.confirm = null;
       if (view === "log") ui.logDate = currentDate();
       if (view === "week") ui.weekEnd = currentDate();
+      if (view === "shopping") { ui.shopWeek = weekStartOf(currentDate()); ui.shopStatus = ""; }
       if (before) before();
       resetViewMotion();
       render(focus ? { focus: focus } : undefined);
@@ -3911,6 +4446,14 @@ export function mount(root, ctx) {
     "supplement-remove": function (el) { handleSupplementRemove(el.getAttribute("data-sup-id")); },
     "supplement-toggle": function (el) { handleSupplementToggle(el.getAttribute("data-sup-id")); },
     "disc": function (el) { toggleDisclosure(el); },
+    "scan-open": function (el) { handleScanOpen(el); },
+    "text-remove": function (el) { handleTextRemove(el.getAttribute("data-key") || ""); },
+    "text-free": function (el) { handleTextToFree(el.getAttribute("data-key") || ""); },
+    "text-discard": function () { handleTextDiscard(); },
+    "text-add": function () { handleTextAdd(); },
+    "shop-week": function (el) { handleShopWeek(clamp(Math.round(num(el.getAttribute("data-by"), 0)), -1, 1)); },
+    "shop-share": function () { handleShopShare("share").catch(function () { /* ya se informa en la vista */ }); },
+    "shop-copy": function () { handleShopShare("copy").catch(function () { /* ya se informa en la vista */ }); },
     "undo": function () { undoLast(); },
     "confirm-cancel": function () { closeConfirm(true); },
     "confirm-choice": function (el) {
@@ -3958,6 +4501,9 @@ export function mount(root, ctx) {
     if (!control || !root.contains(control)) return;
     const action = control.getAttribute("data-action");
     if (action === "log-grams" || action === "log-meal") { handleLogEdit(control); return; }
+    if (action === "shop-toggle") { handleShopToggle(control); return; }
+    if (action === "text-food") { handleTextFood(control); return; }
+    if (action === "text-grams") { handleTextGrams(control); return; }
     if (action === "log-date") {
       if (!validDate(control.value)) return;
       ui.logDate = control.value;
@@ -3969,6 +4515,8 @@ export function mount(root, ctx) {
       ui.logMeal = control.value;
       const free = root.querySelector("#free-meal");
       if (free) free.value = ui.logMeal;
+      const written = root.querySelector("#nutri-text-meal");
+      if (written) written.value = ui.logMeal;
       return;
     }
     if (action === "copy-from") {
@@ -3992,7 +4540,7 @@ export function mount(root, ctx) {
     if (!target || !target.closest) return;
     const form = target.closest("form");
     if (form && target.getAttribute("aria-invalid")) clearFormErrors(form);
-    if (target.getAttribute("data-action") === "log-grams" && target.getAttribute("aria-invalid")) {
+    if ((target.getAttribute("data-action") === "log-grams" || target.getAttribute("data-action") === "text-grams") && target.getAttribute("aria-invalid")) {
       const grams = num(target.value, 0);
       if (grams >= 1 && grams <= MAX_GRAMS) clearRowError(target);
     }
@@ -4013,6 +4561,7 @@ export function mount(root, ctx) {
     try {
       if (kind === "log-add") { handleLogAdd(form); return; }
       if (kind === "free-meal") { handleFreeMeal(form); return; }
+      if (kind === "food-text") { handleFoodText(form); return; }
       if (kind === "copy-day") { startCopy(fieldValueIn(form, "from"), form); return; }
       if (kind === "manual-food" || kind === "save-barcode") { handleCustomFood(form); return; }
       if (kind === "targets") { handleTargets(form); return; }
@@ -4052,6 +4601,7 @@ export function mount(root, ctx) {
     if (!mounted) return;
     mounted = false;
     clearTimeout(announceTimer);
+    closeScanner("navigation");
     if (navObserver) { navObserver.disconnect(); navObserver = null; }
     if (fetchController) fetchController.abort();
     if (controller) controller.abort();

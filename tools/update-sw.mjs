@@ -15,6 +15,13 @@ const list = (dir, test) =>
     .filter((e) => e.isFile() && test(e.name))
     .map((e) => (dir ? `${dir}/${e.name}` : e.name))
     .sort();
+// Recorre subcarpetas (vendor/ guarda librerías con su estructura de imports relativa).
+const listDeep = (dir, test) =>
+  statSync(join(root, dir), { throwIfNoEntry: false })?.isDirectory()
+    ? readdirSync(join(root, dir), { withFileTypes: true })
+        .flatMap((e) => (e.isDirectory() ? listDeep(`${dir}/${e.name}`, test) : e.isFile() && test(e.name) ? [`${dir}/${e.name}`] : []))
+        .sort()
+    : [];
 
 // Imprescindible: HTML, código, estilos y fuente. Si falla uno, la instalación se aborta.
 const core = [
@@ -25,11 +32,13 @@ const core = [
   ...list("assets", (n) => /\.(ttf|woff2?)$/.test(n)),
   ...list("icons", (n) => /^(icon-192|icon-512|icon-maskable-512|apple-touch-icon)\.png$/.test(n)),
 ];
-// Opcional: imágenes (si faltan, se ignoran sin romper la instalación).
+// Opcional: imágenes y librerías de vendor/ (lector de códigos de barras, que solo se
+// carga al abrir el escáner). Si faltan, se ignoran sin romper la instalación.
 const optional = [
   ...list("assets", (n) => /\.(jpe?g|png|webp|avif|svg)$/.test(n)),
   ...list("assets/exercises", (n) => /\.(jpe?g|png|webp)$/.test(n)),
   ...list("icons", (n) => /\.png$/.test(n) && !core.includes(`icons/${n}`)),
+  ...listDeep("vendor", (n) => /\.(js|wasm)$/.test(n)),
 ];
 
 const hash = createHash("sha1");

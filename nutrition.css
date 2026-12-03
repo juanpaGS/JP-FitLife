@@ -1463,6 +1463,497 @@
   gap: 10px;
 }
 
+/* ------------------------------ código de barras: botón del escáner ------------------------------ */
+.nutri-barcode-actions {
+  justify-content: flex-start;
+}
+.nutri-barcode-actions .fx-btn {
+  flex: 1 1 13rem;
+}
+.nutri-scan-icon {
+  flex: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ------------------------------ escáner (hoja a pantalla completa) ------------------------------
+   Se añade a <body>, fuera de .nutrition: solo usa los tokens del tema (no los --nutri-*). */
+.nutri-scan {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: var(--violet-950);
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.5;
+  overscroll-behavior: contain;
+}
+.nutri-scan *,
+.nutri-scan *::before,
+.nutri-scan *::after {
+  box-sizing: border-box;
+}
+.nutri-scan [hidden] {
+  display: none !important;
+}
+.nutri-scan p,
+.nutri-scan h2 {
+  margin: 0;
+}
+.nutri-scan-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding-top: var(--safe-top, 0px);
+  overflow: hidden;
+  background: var(--violet-950);
+}
+/* El vídeo entra con un fundido cuando la cámara ya da imagen. */
+.nutri-scan-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity var(--dur-4) var(--ease-out);
+}
+.nutri-scan.is-live .nutri-scan-video {
+  opacity: 1;
+}
+/* Marco de vidrio: el exterior se oscurece para guiar la vista hacia el código. */
+.nutri-scan-frame {
+  position: relative;
+  width: min(82vw, 24rem);
+  aspect-ratio: 1.6;
+  border: 2px solid var(--glass-border);
+  border-radius: var(--r-lg);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ink) 12%, transparent), transparent 42%);
+  box-shadow:
+    0 0 0 100vmax color-mix(in srgb, var(--violet-950) 58%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--gold-500) 45%, transparent),
+    0 0 24px color-mix(in srgb, var(--gold-500) 35%, transparent);
+  transition: border-color var(--dur-3) var(--ease-out);
+}
+.nutri-scan-line {
+  position: absolute;
+  top: 50%;
+  left: 7%;
+  right: 7%;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--gold-500);
+  box-shadow: 0 0 12px var(--gold-500);
+}
+/* Barrido limitado: 4 pasadas (unos 6 s) y se queda quieta; JS también lo corta. */
+.nutri-scan-frame.is-sweeping .nutri-scan-line {
+  animation: nutri-scan-sweep 1.5s var(--ease-in-out) 4 alternate;
+}
+@keyframes nutri-scan-sweep {
+  from {
+    top: 14%;
+  }
+  to {
+    top: 86%;
+  }
+}
+.nutri-scan.is-found .nutri-scan-frame {
+  border-color: var(--ok);
+}
+.nutri-scan.is-found .nutri-scan-line {
+  background: var(--ok);
+  box-shadow: 0 0 14px var(--ok);
+}
+.nutri-scan.has-error .nutri-scan-frame {
+  display: none;
+}
+.nutri-scan-panel {
+  display: grid;
+  gap: 10px;
+  max-height: 62vh;
+  padding: 18px 16px calc(16px + var(--safe-bottom, 0px));
+  overflow-y: auto;
+  border-top: 1px solid var(--glass-border);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  background: var(--violet-900);
+  box-shadow: var(--glass-shadow);
+}
+.nutri-scan.has-error .nutri-scan-panel {
+  max-height: 78vh;
+}
+.nutri-scan-panel > * {
+  width: 100%;
+  max-width: 40rem;
+  margin-inline: auto;
+}
+.nutri-scan-title {
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink);
+}
+.nutri-scan-title:focus {
+  outline: none;
+}
+.nutri-scan-title:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 4px;
+}
+.nutri-scan-hint {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+.nutri-scan-status {
+  min-height: 1.5em;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+.nutri-scan-error {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--warn);
+  border-left-width: 5px;
+  border-radius: var(--r-sm);
+  background: linear-gradient(var(--warn-bg), var(--warn-bg)), var(--violet-950);
+  color: var(--ink);
+}
+.nutri-scan-error-title {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  color: var(--warn);
+}
+.nutri-scan-error-help,
+.nutri-scan-error-manual {
+  font-size: 0.9375rem;
+}
+.nutri-scan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.nutri-scan-btn {
+  flex: 1 1 9rem;
+}
+.nutri-scan-btn[aria-pressed="true"] {
+  border-color: var(--gold-500);
+}
+
+/* ------------------------------ comida escrita ------------------------------ */
+.nutri-text-card {
+  gap: 12px;
+}
+.nutri-text-help {
+  font-size: 0.9375rem;
+}
+.nutri-text-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+}
+.nutri-text-row .nutri-field {
+  flex: 1 1 10rem;
+}
+.nutri-text-row .fx-btn {
+  flex: 1 1 12rem;
+}
+.nutri-text-preview {
+  display: grid;
+  gap: 12px;
+}
+.nutri-text-preview:empty {
+  display: none;
+}
+.nutri-text-head {
+  display: grid;
+  gap: 2px;
+}
+.nutri-text-list {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+}
+.nutri-text-item {
+  --i: 0; /* orden de entrada; la fila lo sobrescribe en línea */
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.nutri-text-item.is-unknown {
+  border-style: dashed;
+  border-color: var(--nutri-warn);
+}
+.nutri-text-quote {
+  font-weight: 700;
+}
+.nutri-text-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.nutri-text-said {
+  overflow-wrap: anywhere;
+}
+.nutri-text-flag {
+  border-color: var(--nutri-warn);
+  background: linear-gradient(var(--nutri-warn-bg), var(--nutri-warn-bg)), var(--nutri-badge-base);
+  color: var(--nutri-warn);
+}
+/* Fila compacta: lo escrito y «Quitar»; debajo, alimento; luego gramos junto a sus kcal. */
+.nutri-text-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.nutri-text-top > .nutri-text-quote {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-top: 10px;
+}
+.nutri-text-top > .fx-btn {
+  flex: none;
+}
+.nutri-text-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.nutri-text-fields > .nutri-text-grams {
+  flex: 0 1 6.5rem;
+  min-width: 6rem;
+}
+.nutri-text-fields > .nutri-text-macros {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+.nutri-text-fields > .fx-btn {
+  flex: 1 1 12rem;
+}
+.nutri-text-macros {
+  font-size: 0.9375rem;
+}
+/* Las filas de la vista previa entran escalonadas (solo al revisar un texto nuevo). */
+.nutri-text-item[data-enter] {
+  animation: nutri-rise 440ms var(--ease-spring) both;
+  animation-delay: calc(var(--i) * 60ms);
+}
+@keyframes nutri-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ------------------------------ lista de la compra ------------------------------ */
+.nutri-shop-summary {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px 16px;
+}
+.nutri-shop-summary > .nutri-shop-share,
+.nutri-shop-summary > .nutri-shop-status,
+.nutri-shop-summary > .nutri-shop-fallback {
+  grid-column: 1 / -1;
+}
+.nutri-shop-meter {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 4.75rem;
+  height: 4.75rem;
+}
+.nutri-shop-meter .fx-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.nutri-shop-meter-body {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  line-height: 1.1;
+}
+.nutri-shop-meter-body strong {
+  font-size: 1.375rem;
+}
+.nutri-shop-meter-body small {
+  color: var(--nutri-muted);
+}
+.nutri-shop-sumtext {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.nutri-shop-count {
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+.nutri-shop-summary.is-complete .nutri-shop-count {
+  color: var(--nutri-ok);
+}
+.nutri-shop-share {
+  justify-content: flex-start;
+}
+.nutri-shop-share .fx-btn {
+  flex: 1 1 10rem;
+}
+.nutri-shop-status {
+  padding: 8px 12px;
+  border: 1px solid var(--nutri-ok);
+  border-radius: var(--r-xs);
+  background: var(--nutri-ok-bg);
+  color: var(--nutri-ink);
+  font-weight: 600;
+}
+.nutri-shop-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: var(--nutri-gap);
+  align-items: start;
+}
+.nutri-shop-group {
+  gap: 6px;
+}
+.nutri-shop-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.nutri-shop-group.is-complete .nutri-badge {
+  border-color: var(--nutri-ok);
+  background: linear-gradient(var(--nutri-ok-bg), var(--nutri-ok-bg)), var(--nutri-badge-base);
+  color: var(--nutri-ok);
+}
+.nutri-shop-list {
+  display: grid;
+  gap: 2px;
+  list-style: none;
+}
+.nutri-shop-item {
+  position: relative;
+  max-width: none;
+}
+/* La casilla real queda oculta a la vista pero se enfoca y se lee; se ve su sustituta dibujada. */
+.nutri-shop-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.nutri-shop-label {
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  min-height: 44px;
+  padding: 9px 8px;
+  border-radius: var(--nutri-radius-sm);
+  cursor: pointer;
+  transition: background-color var(--dur-2) var(--ease-out);
+}
+@media (hover: hover) {
+  .nutri-shop-label:hover {
+    background: var(--nutri-gold-tint);
+  }
+}
+.nutri-shop-input:focus-visible + .nutri-shop-label {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.nutri-shop-box {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 2px solid var(--nutri-control);
+  border-radius: 8px;
+  background: var(--nutri-badge-base);
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out),
+    transform var(--dur-3) var(--ease-spring);
+}
+.nutri-shop-tick {
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: var(--on-gold);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* El check se dibuja con el trazo (de 26 a 0) al marcar. */
+.nutri-shop-tick path {
+  stroke-dasharray: 26;
+  stroke-dashoffset: 26;
+  transition: stroke-dashoffset var(--dur-3) var(--ease-out);
+}
+.nutri-shop-input:checked + .nutri-shop-label .nutri-shop-box {
+  border-color: var(--gold-500);
+  background: var(--gold-500);
+}
+.nutri-shop-input:checked + .nutri-shop-label .nutri-shop-tick path {
+  stroke-dashoffset: 0;
+}
+.nutri-shop-label:active .nutri-shop-box {
+  transform: scale(0.9);
+}
+.nutri-shop-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  min-width: 0;
+  padding-top: 2px;
+}
+/* Tachado suave: aparece con un fundido del color de la línea. */
+.nutri-shop-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  text-decoration-line: line-through;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: transparent;
+  transition: text-decoration-color var(--dur-3) var(--ease-out), color var(--dur-3) var(--ease-out);
+}
+.nutri-shop-item.is-done .nutri-shop-name {
+  color: var(--nutri-muted);
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+}
+.nutri-shop-qty {
+  font-weight: 700;
+  color: var(--nutri-gold);
+}
+.nutri-shop-note {
+  flex-basis: 100%;
+  font-size: 0.875rem;
+  color: var(--nutri-muted);
+}
+
 /* ------------------------------ pantallas anchas ------------------------------ */
 @media (min-width: 900px) {
   .nutri-head {
@@ -1497,7 +1988,9 @@ html[data-text="large"] .nutri-ring-group {
   .nutri-bar-water > i::before,
   .nutri-notice,
   .nutri-confirm,
-  .nutri-log-row[data-fresh] {
+  .nutri-log-row[data-fresh],
+  .nutri-text-item[data-enter],
+  .nutri-scan-frame.is-sweeping .nutri-scan-line {
     animation: none;
   }
   .nutri-nav-ind.is-ready,
@@ -1505,14 +1998,20 @@ html[data-text="large"] .nutri-ring-group {
   .nutri-disc-chev,
   .nutri-folds > summary::after,
   .nutri-chip,
-  .nutri-star {
+  .nutri-star,
+  .nutri-scan-video,
+  .nutri-shop-box,
+  .nutri-shop-tick path,
+  .nutri-shop-name {
     transition: none;
   }
 }
 html[data-motion="reduced"] .nutri-bar-water > i::before,
 html[data-motion="reduced"] .nutri-notice,
 html[data-motion="reduced"] .nutri-confirm,
-html[data-motion="reduced"] .nutri-log-row[data-fresh] {
+html[data-motion="reduced"] .nutri-log-row[data-fresh],
+html[data-motion="reduced"] .nutri-text-item[data-enter],
+html[data-motion="reduced"] .nutri-scan-frame.is-sweeping .nutri-scan-line {
   animation: none;
 }
 html[data-motion="reduced"] .nutri-nav-ind.is-ready,
@@ -1520,11 +2019,32 @@ html[data-motion="reduced"] .nutri-disc-body,
 html[data-motion="reduced"] .nutri-disc-chev,
 html[data-motion="reduced"] .nutri-folds > summary::after,
 html[data-motion="reduced"] .nutri-chip,
-html[data-motion="reduced"] .nutri-star {
+html[data-motion="reduced"] .nutri-star,
+html[data-motion="reduced"] .nutri-scan-video,
+html[data-motion="reduced"] .nutri-shop-box,
+html[data-motion="reduced"] .nutri-shop-tick path,
+html[data-motion="reduced"] .nutri-shop-name {
   transition: none;
 }
 html[data-contrast="high"] .nutri-notice,
 html[data-contrast="high"] .nutri-callout,
 html[data-contrast="high"] .nutri-confirm {
   background: var(--violet-950);
+}
+html[data-contrast="high"] .nutri-scan-panel,
+html[data-contrast="high"] .nutri-scan-error {
+  background: var(--violet-950);
+}
+html[data-contrast="high"] .nutri-scan-frame {
+  border-color: var(--ink);
+}
+html[data-contrast="high"] .nutri-shop-box {
+  border-color: var(--ink);
+}
+html[data-contrast="high"] .nutri-shop-item.is-done .nutri-shop-name {
+  color: var(--nutri-ink);
+  text-decoration-color: currentColor;
+}
+html[data-contrast="high"] .nutri-text-item.is-unknown {
+  border-width: 2px;
 }
