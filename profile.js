@@ -1,15 +1,18 @@
 /* profile.js — pantalla «Mi perfil»: datos, recordatorio, copia de seguridad,
- * importación y borrado de todos los datos. */
+ * almacenamiento, importación (combinar o sustituir) y borrado de todos los datos. */
 import { days, monday, matchFor } from "./planner.js";
 import { esc, fullDate, longDate, plural } from "./format.js";
-import { btnClass, heading } from "./ui.js";
+import { animateValues, barHTML, btnClass, heading } from "./ui.js";
 import { autoClear, describedBy, errorSlot, parseProfileForm, showErrors } from "./forms.js";
 import { buildReminder, isTime } from "./reminder.js";
 import { backupReminder, markSetup, setUiPref, uiPrefs } from "./meta.js";
 import { MAX_IMPORT_BYTES, importErrorMessage, importState } from "./state.js";
+import { describeMerge, mergeErrorMessage, mergeState } from "./merge.js";
+import { storageSummary } from "./storage.js";
 import { openDialog } from "./dialog.js";
 import { checkMark, icon, logo } from "./icons.js";
 import { confirmButton } from "./shell.js";
+import { celebrate, countUp, enter, pop } from "./motion.js";
 
 export const APP_VERSION = "2.0";
 const card = (tag, id, inner, extra = "", attrs = "") =>
@@ -33,13 +36,50 @@ function recoveredCard(app) {
   );
 }
 
+/** Línea «Guardado en este dispositivo · 120 KB · protegido…» con la barra de uso. */
+function storageInfoHTML(app) {
+  const facade = app.storage;
+  const info = facade?.lastEstimate || { kind: facade?.kind || "memory", bytes: null, persisted: null };
+  const s = storageSummary(info);
+  return (
+    `<div class="storage-info fx-flat" id="storage-info" data-kind="${esc(info.kind)}">` +
+    `<p class="storage-line"><span class="storage-dot" aria-hidden="true"></span><span id="storage-line">${esc(s.line)}</span></p>` +
+    barHTML("storage", s.pct, "fx-bar-thin") +
+    `<p class="hint" id="storage-detail"${s.detail ? "" : " hidden"}>${esc(s.detail)}</p>` +
+    `<p class="hint" id="storage-advice"${s.advice ? "" : " hidden"}>${esc(s.advice)}</p></div>`
+  );
+}
+/** Rellena la línea de almacenamiento cuando el navegador responde (estimate es asíncrono). */
+function fillStorageInfo(root, app) {
+  const box = root.querySelector("#storage-info");
+  if (!box || typeof app.storage?.estimate !== "function") return;
+  app.storage.estimate().then(
+    (info) => {
+      if (!box.isConnected) return;
+      const s = storageSummary(info);
+      box.dataset.kind = info.kind;
+      box.querySelector("#storage-line").textContent = s.line;
+      for (const [id, text] of [["#storage-detail", s.detail], ["#storage-advice", s.advice]]) {
+        const el = box.querySelector(id);
+        el.textContent = text;
+        el.hidden = !text;
+      }
+      const bar = box.querySelector("[data-ring]");
+      if (bar) bar.dataset.pct = String(s.pct);
+      animateValues(box);
+    },
+    () => {},
+  );
+}
+
 function backupCard(app) {
   const r = backupReminder(app.state, app.today);
   const last = app.state.meta?.lastExport;
   const lastText = last && !Number.isNaN(Date.parse(last)) ? `Última copia exportada: ${esc(backupDate(last))}.` : "Todavía no has exportado ninguna copia.";
   return (
     `<section class="card fx-glass backup" aria-labelledby="backup-title" data-reveal><h2 id="backup-title">Copia personal</h2>` +
-    `<p>Tu historial se guarda solo en este navegador. Exporta una copia para llevarla a otro dispositivo o recuperar tus registros.</p>` +
+    storageInfoHTML(app) +
+    `<p>Tu historial se guarda solo en este dispositivo, sin cuentas ni servidores. Exporta una copia para llevarla a otro dispositivo o recuperar tus registros.</p>` +
     `<p class="muted" id="last-export">${lastText}</p>` +
     (r.due
       ? `<div class="callout" role="note"><b>Toca hacer una copia</b><p>${r.never ? `Llevas ${plural(r.days, "día", "días")} con datos sin copia.` : `Han pasado ${plural(r.days, "día", "días")} desde tu última copia y tienes datos nuevos.`}</p></div>`
@@ -47,8 +87,129 @@ function backupCard(app) {
     `<div class="rowactions"><button id="export" type="button" class="${btnClass("btn")}">${icon("download", 18)} Exportar copia</button>` +
     `<label class="filebtn fx-btn">${icon("upload", 18)} Importar copia<input type="file" id="import" accept=".json,application/json" aria-describedby="import-status import-ok"></label></div>` +
     `<p class="field-error" id="import-status" role="alert" hidden></p><p class="dialog-status" id="import-ok" role="status"></p>` +
-    `<p class="hint">El archivo contiene datos personales: guárdalo en un lugar privado. Importar sustituye los datos de este dispositivo.</p></section>`
+    `<p class="hint">El archivo contiene datos personales: guárdalo en un lugar privado. Al importar podrás combinar la copia con tus datos o sustituirlos.</p></section>`
   );
+}
+
+/* --------------------------- importar una copia --------------------------- */
+const importOption = (value, title, text, { checked = false, disabled = false, badge = "", extra = "" } = {}) =>
+  `<label class="import-mode ${extra}"><input type="radio" name="import-mode" value="${value}" aria-describedby="import-${value}-desc"${checked ? " checked" : ""}${disabled ? " disabled" : ""}>` +
+  `<span class="import-mode-text"><span class="import-mode-title">${esc(title)}${badge ? ` <span class="import-badge">${esc(badge)}</span>` : ""}</span>` +
+  `<small id="import-${value}-desc">${esc(text)}</small></span></label>`;
+
+const mergeDetail = (d) =>
+  d.nothing ? d.text : [d.mergedText, d.conflictText, d.settingsText, d.adoptedText].filter(Boolean).join(" ");
+
+/** Resumen de lo que hará «Combinar»: contadores (decorativos) y el texto completo. */
+function importSummaryHTML(merge, prefer) {
+  const d = describeMerge(merge.summary, prefer);
+  const tiles = d.items.length
+    ? `<ul class="import-tiles" aria-hidden="true">${d.items
+        .map((i) => `<li class="fx-flat"><b class="num" data-to="${i.n}">${i.n}</b><span>${esc(i.label)}</span></li>`)
+        .join("")}</ul><p class="sr-only">${esc(d.addedText)}</p>`
+    : "";
+  const rest = mergeDetail(d);
+  const choice = d.needsChoice
+    ? `<fieldset class="import-prefer"><legend>En los días que coinciden, conservar lo de</legend><div class="segmented">` +
+      `<label><input type="radio" name="import-prefer" value="device"${prefer === "device" ? " checked" : ""}><span>Este dispositivo</span></label>` +
+      `<label><input type="radio" name="import-prefer" value="copy"${prefer === "copy" ? " checked" : ""}><span>La copia</span></label></div></fieldset>`
+    : "";
+  return (
+    `<section class="import-summary fx-flat" data-mode="merge" aria-labelledby="import-sum-title"><h3 id="import-sum-title">Qué cambiará</h3>` +
+    tiles +
+    `<p class="import-text" id="import-text" aria-live="polite"${rest ? "" : " hidden"}>${esc(rest)}</p>` +
+    choice +
+    `</section>`
+  );
+}
+
+/**
+ * Diálogo de importación: «Combinar con mis datos» (recomendado) o «Sustituir todo».
+ * Devuelve { mode: 'merge'|'replace', prefer } o null si se cancela.
+ */
+async function askImport(app, fileName, result) {
+  const merges = {
+    device: mergeState(app.state, result.state, { prefer: "device", validators: app.validators }),
+    copy: mergeState(app.state, result.state, { prefer: "copy", validators: app.validators }),
+  };
+  const canMerge = merges.device.ok && merges.copy.ok;
+  let mode = canMerge ? "merge" : null;
+  let prefer = "device";
+  const dropped = result.dropped.length
+    ? `<p class="muted">${result.dropped.length === 1 ? "Se ignorará 1 campo desconocido" : `Se ignorarán ${result.dropped.length} campos desconocidos`} del archivo.</p>`
+    : "";
+  const exportedBefore = app.state.meta?.lastExport;
+  const mergeText = canMerge
+    ? "Añade lo que falta y conserva lo que ya tienes en este dispositivo."
+    : mergeErrorMessage(merges.device.ok ? merges.copy : merges.device);
+  const choice = await openDialog({
+    title: "Importar copia",
+    className: "import-dialog",
+    body:
+      `<p class="import-file">${icon("upload", 18)}<span>Archivo <b>${esc(fileName)}</b>. ¿Cómo quieres usarlo?</span></p>${dropped}` +
+      `<fieldset class="import-modes"><legend class="sr-only">Cómo importar la copia</legend>` +
+      importOption("merge", "Combinar con mis datos", mergeText, { checked: canMerge, disabled: !canMerge, badge: "Recomendado", extra: "is-recommended" }) +
+      importOption("replace", "Sustituir todo", "Borra los datos de este dispositivo y deja solo los de la copia.", { extra: "is-danger" }) +
+      `</fieldset>` +
+      (canMerge ? importSummaryHTML(merges.device, prefer) : "") +
+      `<div class="callout import-warn" data-mode="replace" hidden><b>${icon("warn", 16)} No se puede deshacer</b>` +
+      `<p>Los datos de este dispositivo se reemplazarán por los de la copia. Si quieres conservarlos, exporta antes una copia.</p></div>` +
+      `<p id="dialog-status" role="status" class="dialog-status"></p>`,
+    actions: [
+      {
+        value: "export",
+        label: "Exportar mis datos actuales primero",
+        kind: "ghost",
+        keepOpen: true,
+        onClick: (ev, dialog) => {
+          app.exportCopy({ silent: true });
+          dialog.querySelector("#dialog-status").innerHTML = `${checkMark(18)} Copia de tus datos actuales exportada.`;
+        },
+      },
+      { value: "cancel", label: "Cancelar", kind: "ghost", autofocus: true },
+      { value: "confirm", label: canMerge ? "Combinar datos" : "Sustituir mis datos", kind: canMerge ? "primary" : "danger" },
+    ],
+    onOpen: (dialog) => {
+      const confirm = dialog.querySelector('[data-action="confirm"]');
+      const sync = () => {
+        const replace = mode === "replace";
+        confirm.disabled = !mode;
+        confirm.textContent = replace ? "Sustituir mis datos" : "Combinar datos";
+        confirm.classList.toggle("fx-btn-gold", !replace);
+        confirm.classList.toggle("dlg-primary", !replace);
+        confirm.classList.toggle("dlg-danger", replace);
+        dialog.querySelectorAll("[data-mode]").forEach((el) => {
+          const show = el.dataset.mode === mode;
+          if (show && el.hidden) {
+            el.hidden = false;
+            enter(el);
+          } else el.hidden = !show;
+        });
+      };
+      dialog.querySelectorAll('input[name="import-mode"]').forEach((input) =>
+        input.addEventListener("change", () => {
+          mode = input.value === "replace" ? "replace" : "merge";
+          sync();
+        }),
+      );
+      dialog.querySelectorAll('input[name="import-prefer"]').forEach((input) =>
+        input.addEventListener("change", () => {
+          prefer = input.value === "copy" ? "copy" : "device";
+          const text = dialog.querySelector("#import-text");
+          if (text) text.textContent = mergeDetail(describeMerge(merges[prefer].summary, prefer));
+        }),
+      );
+      sync();
+      dialog.querySelectorAll(".import-tiles [data-to]").forEach((el, i) =>
+        setTimeout(() => el.isConnected && countUp(el, Number(el.dataset.to), { from: 0, dur: 900 }), 140 + i * 90),
+      );
+    },
+  });
+  if (choice !== "confirm" || !mode) {
+    if (app.state.meta?.lastExport !== exportedBefore) app.render({ focus: "#import" });
+    return null;
+  }
+  return { mode, prefer };
 }
 
 export function profileHTML(app) {
@@ -166,6 +327,7 @@ export function bindProfile(root, app) {
     app.exportCopy();
     confirmButton(root.querySelector("#export"), "Exportada");
   });
+  fillStorageInfo(root, app);
 
   // Lectura y accesibilidad: se aplica en vivo y se guarda al momento.
   const reading = (key, value, message) => {
@@ -205,28 +367,30 @@ export function bindProfile(root, app) {
       await app.ensureModules();
       const result = importState(await file.text(), app.validators);
       if (!result.ok) return fail(importErrorMessage(result));
-      const exportedBefore = app.state.meta?.lastExport;
-      const choice = await openDialog({
-        title: "¿Sustituir tus datos por esta copia?",
-        body:
-          `<p>Los datos de este dispositivo se reemplazarán por los del archivo <b>${esc(file.name)}</b>. No se puede deshacer.</p>` +
-          (result.dropped.length ? `<p class="muted">${result.dropped.length === 1 ? "Se ignorará 1 campo desconocido" : `Se ignorarán ${result.dropped.length} campos desconocidos`} del archivo.</p>` : "") +
-          `<p id="dialog-status" role="status" class="dialog-status"></p>`,
-        actions: [
-          { value: "export", label: "Exportar mis datos actuales primero", kind: "ghost", keepOpen: true, onClick: (ev, dialog) => { app.exportCopy({ silent: true }); dialog.querySelector("#dialog-status").innerHTML = `${checkMark(18)} Copia de tus datos actuales exportada.`; } },
-          { value: "cancel", label: "Cancelar", kind: "ghost", autofocus: true },
-          { value: "confirm", label: "Sustituir mis datos", kind: "danger" },
-        ],
-      });
-      if (choice !== "confirm") {
-        if (app.state.meta?.lastExport !== exportedBefore) app.render({ focus: "#import" });
-        return;
+      const choice = await askImport(app, file.name, result);
+      if (!choice) return;
+      let message;
+      if (choice.mode === "merge") {
+        // Se recalcula con el estado actual (pudo cambiar mientras el diálogo estaba abierto).
+        const merged = mergeState(app.state, result.state, { prefer: choice.prefer, validators: app.validators });
+        if (!merged.ok) return fail(mergeErrorMessage(merged));
+        message = describeMerge(merged.summary, choice.prefer).doneText;
+        if (merged.changed && !app.replaceState(merged.state)) return;
+      } else {
+        if (!app.replaceState(result.state)) return;
+        message = `Copia de «${file.name}» importada: tus datos se han sustituido.`;
       }
-      if (!app.replaceState(result.state)) return;
+      // Se espera a que la base de datos confirme la escritura antes de celebrar.
+      const committed = (await app.storage?.flush?.()) !== false;
       app.render({ focus: "#page-title" });
-      app.notice("Copia importada.", { kind: "success" });
+      if (!committed) return;
+      app.notice(message, { kind: "success" });
       const ok = document.querySelector("#import-ok");
-      if (ok) ok.innerHTML = `${checkMark(18)} Copia de «${esc(file.name)}» importada.`;
+      if (ok) {
+        ok.innerHTML = `${checkMark(18)} ${esc(message)}`;
+        pop(ok);
+        celebrate(ok.querySelector("svg") || ok, { count: 18 });
+      }
     } catch {
       fail("No se pudo leer el archivo. Elige una copia exportada desde FitLife.");
     } finally {

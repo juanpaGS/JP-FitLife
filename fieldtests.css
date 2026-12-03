@@ -1,0 +1,1039 @@
+/* fieldtests.css — pruebas de campo (tarjeta de Progreso y pantalla completa del
+ * test intermitente y del cronómetro) y «Tu semana» (tarjeta e imagen para compartir).
+ *
+ * Solo tokens de theme.css (ningún color literal). Tamaños de texto en rem para que
+ * escalen con «Tamaño del texto»; nada por debajo de 13 px; zonas táctiles ≥ 44 px.
+ * Solo se animan transform y opacity (y la variable --left del anillo).
+ */
+
+:root {
+  /* letra de texto de la app (para textos pequeños dentro de cifras en Barlow) */
+  --ft-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+}
+
+/* =========================== tarjeta de Progreso =========================== */
+.ft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 14px 0 4px;
+}
+.ft-actions .btn {
+  flex: 1 1 210px;
+  min-height: 52px;
+  white-space: normal;
+}
+.ft-tiles {
+  list-style: none;
+  margin: 16px 0 6px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+@media (min-width: 760px) {
+  .ft-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.ft-tile {
+  position: relative;
+  min-width: 0;
+  max-width: none;
+  padding: 14px 16px 12px;
+  border-radius: var(--r-md);
+}
+.ft-tile h3 {
+  margin: 0 0 8px;
+  font: 700 1.125rem/1.2 var(--display);
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+.ft-tile-figs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  margin: 0;
+}
+.ft-tile-figs div {
+  min-width: 0;
+}
+.ft-tile-figs dt {
+  font-size: 0.8125rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ft-tile-figs dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+.ft-tile-figs b {
+  font: 700 1.75rem/1.05 var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.ft-tile-figs .is-best b {
+  color: var(--gold-text);
+}
+.ft-tile-figs small {
+  color: var(--muted);
+}
+.ft-tile-extra {
+  margin: 8px 0 0;
+  font-weight: 650;
+  color: var(--violet-text);
+}
+.ft-tile-empty {
+  margin: 0;
+  color: var(--muted);
+}
+.ft-tile .chartbox {
+  margin-top: 10px;
+}
+.ft-tile .chart-slot {
+  min-height: 140px;
+}
+.ft-tile .hint {
+  margin: 8px 0 0;
+}
+.ft-manual {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+.ft-manual .inlineform {
+  margin-top: 6px;
+}
+
+/* la tarjeta de una prueba brilla al conseguir una nueva mejor marca */
+.ft-best-glow {
+  animation: ft-best-glow 2.2s var(--ease-out);
+}
+.ft-best-glow::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 2px solid var(--gold-500);
+  box-shadow: var(--gold-shadow);
+  pointer-events: none;
+  animation: ft-fade-out 2.2s var(--ease-out) forwards;
+}
+@keyframes ft-best-glow {
+  0% { transform: scale(1); }
+  12% { transform: scale(1.025); }
+  30%, 100% { transform: scale(1); }
+}
+@keyframes ft-fade-out {
+  0%, 55% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* ========================= pantalla completa (dialog) ========================= */
+dialog.ft-stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  color: var(--ink);
+  background:
+    radial-gradient(120% 60% at 50% -10%, color-mix(in srgb, var(--violet-600) 70%, transparent) 0%, transparent 62%),
+    radial-gradient(90% 50% at 100% 110%, var(--violet-800) 0%, transparent 70%),
+    var(--bg);
+}
+dialog.ft-stage[open] {
+  animation: ft-stage-in var(--dur-3) var(--ease-out) both;
+}
+dialog.ft-stage::backdrop {
+  background: var(--bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+@keyframes ft-stage-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+.ft-shell {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 640px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: calc(12px + var(--safe-top)) max(16px, env(safe-area-inset-right, 0px)) calc(20px + var(--safe-bottom))
+    max(16px, env(safe-area-inset-left, 0px));
+}
+.ft-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.ft-titles {
+  min-width: 0;
+}
+.ft-eyebrow {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--gold-text);
+}
+#ft-title {
+  margin: 2px 0 0;
+  font: 700 1.5rem/1.1 var(--display);
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+#ft-title:focus {
+  outline: none;
+}
+#ft-title:focus-visible {
+  outline: 3px solid var(--focus);
+}
+.ft-close {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-flat);
+  color: var(--ink);
+  cursor: pointer;
+}
+.ft-close[hidden] {
+  display: none;
+}
+.ft-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.ft-view.ft-swap {
+  animation: ft-swap var(--dur-3) var(--ease-out) both;
+}
+@keyframes ft-swap {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+}
+.ft-view .hint {
+  color: var(--muted);
+}
+.ft-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+.ft-controls .btn {
+  min-height: 56px;
+  height: auto;
+  padding: 10px 16px;
+  white-space: normal;
+}
+.ft-controls .btn:only-child {
+  grid-column: 1 / -1;
+}
+.ft-sprint .ft-controls {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---------- casillas y opciones ---------- */
+.ft-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 0;
+  font-weight: 650;
+  cursor: pointer;
+}
+.ft-check input,
+.ft-seg input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--gold-500);
+}
+.ft-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.ft-seg legend {
+  width: 100%;
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ft-seg label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--control);
+  background: var(--glass-flat);
+  font-weight: 750;
+  cursor: pointer;
+}
+.ft-seg label:has(input:checked) {
+  border-color: var(--gold-500);
+  background: var(--accent-surface);
+  color: var(--gold-text);
+}
+
+/* ---------- instrucciones ---------- */
+.ft-howto {
+  margin: 12px 0;
+  padding: 2px 14px 6px;
+  border-radius: var(--r-md);
+  background: var(--glass-flat);
+  border: 1px solid var(--line);
+}
+.ft-howto ol {
+  margin: 4px 0 8px;
+  padding-left: 1.25rem;
+}
+.ft-howto li {
+  margin: 6px 0;
+}
+.ft-howto p {
+  color: var(--muted);
+}
+
+/* ---------- introducción ---------- */
+.ft-intro {
+  display: flex;
+  flex-direction: column;
+}
+.ft-lead {
+  margin: 6px 0 4px;
+  font-size: 1.0625rem;
+}
+.ft-go {
+  width: 100%;
+  min-height: 64px;
+  margin-top: 8px;
+  font-size: 1rem;
+}
+
+/* ---------- cuenta atrás ---------- */
+.ft-countdown {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+}
+.ft-count {
+  margin: 0;
+  max-width: none;
+}
+.ft-count b {
+  display: inline-block;
+  font: 800 clamp(7rem, 42vw, 15rem) / 1 var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--gold-text);
+  text-shadow: 0 0 40px color-mix(in srgb, var(--gold-500) 45%, transparent);
+}
+.ft-count b.beat {
+  animation: ft-beat 900ms var(--ease-out) both;
+}
+@keyframes ft-beat {
+  0% {
+    opacity: 0;
+    transform: scale(1.45);
+  }
+  30% {
+    opacity: 1;
+    transform: scale(0.96);
+  }
+  55%, 100% {
+    transform: scale(1);
+  }
+}
+.ft-ready {
+  margin: 0;
+  font: 700 1.375rem/1.2 var(--display);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+/* ---------- carrera ---------- */
+.ft-run {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+.ft-level {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 10px;
+  max-width: none;
+}
+.ft-level span {
+  font: 700 1.5rem/1 var(--display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ft-level b {
+  display: inline-block;
+  font: 800 clamp(4.5rem, 24vw, 7.5rem) / 0.95 var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.ft-level b.ft-levelup {
+  animation: ft-levelup 1.1s var(--ease-spring);
+}
+@keyframes ft-levelup {
+  0% {
+    transform: scale(1);
+  }
+  25% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.ft-sub {
+  margin: 0;
+  font: 700 1.375rem/1.2 var(--display);
+  letter-spacing: 0.03em;
+  color: var(--violet-text);
+}
+.ft-ring {
+  position: relative;
+  width: min(68vw, 300px, 40dvh);
+  aspect-ratio: 1;
+  margin: 8px auto 2px;
+}
+.ft-ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.ft-ring circle {
+  fill: none;
+  stroke-width: 10;
+}
+.ft-ring-track {
+  stroke: var(--track);
+}
+.ft-ring-arc {
+  stroke: var(--gold-500);
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: calc(1 - var(--left, 1));
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--gold-500) 55%, transparent));
+}
+.ft-ring[data-phase="recovery"] .ft-ring-arc {
+  stroke: var(--ok);
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--ok) 45%, transparent));
+}
+.ft-ring-text {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  max-width: none;
+}
+.ft-ring-text b {
+  font: 700 1.25rem/1.1 var(--display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--gold-text);
+}
+.ft-ring[data-phase="recovery"] .ft-ring-text b {
+  color: var(--ok);
+}
+.ft-ring-text > span {
+  font: 800 clamp(3rem, 16vw, 5rem) / 1 var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.ft-ring-text small {
+  font-size: 0.4em;
+  color: var(--muted);
+}
+/* el anillo «respira» solo mientras el test está en marcha */
+.ft-stage[data-view="run"] .ft-ring::before {
+  content: "";
+  position: absolute;
+  inset: 9%;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--violet-500) 35%, transparent) 0%, transparent 70%);
+  animation: ft-breathe 2.4s var(--ease-in-out) infinite alternate;
+  pointer-events: none;
+}
+@keyframes ft-breathe {
+  from {
+    opacity: 0.45;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.04);
+  }
+}
+.ft-next {
+  min-height: 1.6em;
+  margin: 0;
+  font-weight: 650;
+  color: var(--muted);
+}
+.ft-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  margin: 6px 0 0;
+}
+.ft-stats div {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: var(--glass-flat);
+  border: 1px solid var(--line);
+}
+.ft-stats dt {
+  font-size: 0.8125rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ft-stats dd {
+  margin: 0;
+  font: 700 1.75rem/1.1 var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.ft-run .ft-controls {
+  width: 100%;
+  margin-top: auto;
+  padding-top: 14px;
+}
+.ft-warn,
+.ft-stop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 96px;
+  padding: 10px 12px;
+  border-radius: var(--r-lg);
+  font: 800 1.75rem/1 var(--display);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ft-warn small,
+.ft-stop small {
+  font-family: var(--ft-body);
+  font-size: 0.8125rem;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.ft-warn {
+  border: 2px solid var(--warn);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+.ft-warn small {
+  color: var(--ink);
+}
+.ft-warn[data-count="1"] {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: var(--on-gold);
+}
+.ft-warn[data-count="1"] small {
+  color: var(--on-gold);
+}
+.ft-stop {
+  border: 2px solid var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 1.5rem;
+}
+.ft-stop[data-armed] {
+  background: var(--danger);
+  color: var(--on-gold);
+}
+
+/* destello dorado al subir de nivel (desactivado con movimiento reducido) */
+.ft-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(80% 55% at 50% 40%, color-mix(in srgb, var(--gold-300) 55%, transparent) 0%, transparent 70%),
+    color-mix(in srgb, var(--gold-500) 18%, transparent);
+}
+.ft-flash.on {
+  animation: ft-flash 900ms var(--ease-out);
+}
+@keyframes ft-flash {
+  0% { opacity: 0; }
+  18% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.ft-shell {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- resultado ---------- */
+.ft-result {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+.ft-result h3 {
+  margin: 0;
+  font: 700 1.5rem/1.1 var(--display);
+  letter-spacing: 0.04em;
+}
+.ft-result h3:focus {
+  outline: none;
+}
+.ft-big {
+  margin: 0;
+  max-width: none;
+}
+.ft-big b {
+  font: 800 clamp(5rem, 28vw, 9rem) / 1 var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--gold-text);
+}
+.ft-big span {
+  font: 700 2rem/1 var(--display);
+  color: var(--muted);
+}
+.ft-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  min-height: 36px;
+  padding: 4px 16px;
+  border-radius: var(--r-pill);
+  background: var(--gold-fill);
+  box-shadow: var(--gold-shadow);
+  color: var(--on-gold);
+  font-weight: 800;
+  animation: ft-badge-in 700ms var(--ease-spring) both;
+}
+@keyframes ft-badge-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+.ft-figs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin: 10px 0 4px;
+}
+.ft-figs div {
+  min-width: 0;
+  padding: 10px 8px;
+  border-radius: var(--r-sm);
+  background: var(--glass-flat);
+  border: 1px solid var(--line);
+}
+.ft-figs dt {
+  font-size: 0.8125rem;
+  font-weight: 750;
+  color: var(--muted);
+}
+.ft-figs dd {
+  margin: 0;
+  font: 700 1.625rem/1.1 var(--display);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ft-figs dd small {
+  display: block;
+  font-family: var(--ft-body);
+  font-weight: 600;
+  color: var(--muted);
+}
+.ft-compare {
+  margin: 6px 0 0;
+  font-weight: 700;
+  color: var(--violet-text);
+}
+.ft-result .ft-controls {
+  width: 100%;
+}
+
+/* ---------- cronómetro de sprint ---------- */
+.ft-sprint {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ft-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 20px;
+}
+.ft-options[inert] {
+  opacity: 0.55;
+}
+.ft-clock {
+  margin: 8px 0 0;
+  max-width: none;
+  text-align: center;
+  font: 800 clamp(5rem, 26vw, 9rem) / 1 var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.ft-clock .ft-comma,
+.ft-clock [data-ft="cs"] {
+  color: var(--gold-text);
+}
+.ft-clock small {
+  font-size: 0.3em;
+  color: var(--muted);
+}
+.ft-pad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: min(200px, 30dvh);
+  padding: 16px;
+  border-radius: var(--r-lg);
+  border: 2px solid var(--cream);
+  background: var(--gold-fill);
+  box-shadow: var(--gold-shadow);
+  color: var(--on-gold);
+  font: 800 2.25rem/1 var(--display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.ft-pad small {
+  font-family: var(--ft-body);
+  font-size: 0.875rem;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.ft-pad[data-state="armed"] {
+  background: var(--warn);
+  box-shadow: none;
+  color: var(--on-gold);
+}
+.ft-pad[data-state="running"] {
+  background: var(--violet-600);
+  border-color: var(--gold-500);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold-500) 35%, transparent);
+  color: var(--ink);
+}
+.ft-pad:active {
+  transform: scale(0.985);
+}
+.ft-attempts {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
+}
+.ft-attempts:empty {
+  display: none;
+}
+.ft-attempts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: var(--glass-flat);
+  border: 1px solid var(--line);
+}
+.ft-attempts span {
+  font-size: 0.8125rem;
+  color: var(--muted);
+  width: 100%;
+}
+.ft-attempts b {
+  font: 700 1.5rem/1.1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+.ft-attempts small {
+  font-weight: 800;
+  color: var(--gold-text);
+}
+.ft-attempts li.is-best {
+  border-color: var(--gold-500);
+  background: var(--accent-surface);
+}
+
+/* ============================== «Tu semana» ============================== */
+.share-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.share-head h2 {
+  margin: 0;
+}
+.share-range {
+  font-weight: 700;
+  color: var(--gold-text);
+}
+.share-mini {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.share-mini li {
+  min-width: 0;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.share-mini b {
+  font: 700 1.875rem/1.05 var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.share-mini b small {
+  font-family: var(--ft-body);
+  font-weight: 650;
+  color: var(--muted);
+}
+.share-mini span {
+  font-size: 0.875rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+.share-card > .btn {
+  width: 100%;
+  white-space: normal;
+}
+.share-card .hint {
+  margin-bottom: 0;
+}
+
+/* vista previa de la imagen */
+.share-frame {
+  position: relative;
+  width: min(100%, calc(52dvh * 1080 / 1350));
+  aspect-ratio: 1080 / 1350;
+  margin: 12px auto;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--glass-flat);
+  border: 1px solid var(--glass-border);
+}
+.share-frame[aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--cream) 12%, transparent) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: fx-shimmer 1.4s var(--ease-in-out) infinite;
+}
+.share-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.share-img.in {
+  animation: share-in 700ms var(--ease-spring) both;
+}
+@keyframes share-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.92) rotate(-1.5deg);
+  }
+}
+.share-frame:has(.share-img.in)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(115deg, transparent 35%, color-mix(in srgb, var(--cream) 22%, transparent) 50%, transparent 65%);
+  transform: translateX(-100%);
+  animation: share-sheen 1.6s 500ms var(--ease-in-out) both;
+  pointer-events: none;
+}
+@keyframes share-sheen {
+  to {
+    transform: translateX(100%);
+  }
+}
+.share-status {
+  min-height: 1.6em;
+  margin: 4px 0 0;
+  font-weight: 650;
+  color: var(--ok);
+}
+
+/* ============================ accesibilidad ============================ */
+html[data-contrast="high"] dialog.ft-stage {
+  background: var(--glass-fill-strong);
+}
+html[data-contrast="high"] .ft-tile,
+html[data-contrast="high"] .ft-stats div,
+html[data-contrast="high"] .ft-figs div,
+html[data-contrast="high"] .ft-attempts li,
+html[data-contrast="high"] .ft-howto {
+  border-color: var(--glass-border);
+}
+html[data-contrast="high"] .ft-ring-track {
+  stroke: var(--line);
+}
+html[data-contrast="high"] .ft-ring-arc,
+html[data-contrast="high"] .ft-count b {
+  filter: none;
+  text-shadow: none;
+}
+html[data-contrast="high"] .ft-stage[data-view="run"] .ft-ring::before {
+  display: none;
+}
+
+/* movimiento reducido: sin destellos ni pulsos; solo cambia el texto */
+@media (prefers-reduced-motion: reduce) {
+  .ft-flash,
+  .ft-stage[data-view="run"] .ft-ring::before,
+  .ft-best-glow::after,
+  .share-frame::before,
+  .share-frame::after {
+    display: none;
+  }
+  dialog.ft-stage[open],
+  .ft-view.ft-swap,
+  .ft-count b.beat,
+  .ft-level b.ft-levelup,
+  .ft-best-glow,
+  .ft-badge,
+  .share-img.in {
+    animation: none;
+  }
+}
+html[data-motion="reduced"] .ft-flash,
+html[data-motion="reduced"] .ft-stage[data-view="run"] .ft-ring::before,
+html[data-motion="reduced"] .ft-best-glow::after,
+html[data-motion="reduced"] .share-frame::before,
+html[data-motion="reduced"] .share-frame::after {
+  display: none;
+}
+html[data-motion="reduced"] dialog.ft-stage[open],
+html[data-motion="reduced"] .ft-view.ft-swap,
+html[data-motion="reduced"] .ft-count b.beat,
+html[data-motion="reduced"] .ft-level b.ft-levelup,
+html[data-motion="reduced"] .ft-best-glow,
+html[data-motion="reduced"] .ft-badge,
+html[data-motion="reduced"] .share-img.in {
+  animation: none !important;
+}
+
+/* pantallas muy estrechas (320 px) o texto muy grande */
+@media (max-width: 359.98px) {
+  .ft-controls {
+    gap: 8px;
+  }
+  .ft-warn,
+  .ft-stop {
+    min-height: 88px;
+    font-size: 1.375rem;
+  }
+  .ft-figs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ft-seg label {
+    padding: 0 14px;
+  }
+}
+html[data-text="xlarge"] .ft-figs {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 420px) {
+  html[data-text="xlarge"] .ft-tile-figs,
+  html[data-text="xlarge"] .share-mini {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-text="large"] .ft-controls,
+  html[data-text="xlarge"] .ft-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

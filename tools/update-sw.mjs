@@ -15,7 +15,6 @@ const list = (dir, test) =>
     .filter((e) => e.isFile() && test(e.name))
     .map((e) => (dir ? `${dir}/${e.name}` : e.name))
     .sort();
-
 // Imprescindible: HTML, código, estilos y fuente. Si falla uno, la instalación se aborta.
 const core = [
   "./",
@@ -25,7 +24,9 @@ const core = [
   ...list("assets", (n) => /\.(ttf|woff2?)$/.test(n)),
   ...list("icons", (n) => /^(icon-192|icon-512|icon-maskable-512|apple-touch-icon)\.png$/.test(n)),
 ];
-// Opcional: imágenes (si faltan, se ignoran sin romper la instalación).
+// Opcional: imágenes. Si faltan, se ignoran sin romper la instalación.
+// vendor/ (lector de códigos de barras, ~1 MB) no se precachea: se descarga y se
+// guarda en la caché de ejecución la primera vez que se abre el escáner.
 const optional = [
   ...list("assets", (n) => /\.(jpe?g|png|webp|avif|svg)$/.test(n)),
   ...list("assets/exercises", (n) => /\.(jpe?g|png|webp)$/.test(n)),

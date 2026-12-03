@@ -5,11 +5,16 @@
  * sin navegador. La forma interna de `training` y `nutrition` la valida cada
  * módulo (`validators.training` / `validators.nutrition`); aquí solo hay una
  * comprobación de reserva por si el módulo aún no exporta su validador.
+ * La sección `football` (fichas de partido y entreno con el equipo) la valida y
+ * normaliza football.js.
  */
+import { validFootball, normalizeFootball } from "./football.js";
 
 export const STORAGE_KEY = "fitlife.personal.v1";
 export const BACKUP_KEY = "fitlife.personal.v1.backup-corrupto";
-export const MAX_IMPORT_BYTES = 5_000_000;
+// Con IndexedDB los datos ya no están limitados a los ~5 MB de localStorage: el
+// tope de lectura (copias y estado guardado) es mucho mayor que cualquier historial real.
+export const MAX_IMPORT_BYTES = 50_000_000;
 // Claves permitidas en la raíz; cualquier otra se elimina al cargar o importar.
 export const ROOT_KEYS = Object.freeze([
   "version",
@@ -21,11 +26,12 @@ export const ROOT_KEYS = Object.freeze([
   "body",
   "checkins",
   "meta",
+  "football",
 ]);
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const LIMITS = Object.freeze({
   depth: 14,
-  nodes: 400_000,
+  nodes: 2_000_000,
   string: 20_000,
   array: 20_000,
   keys: 20_000,
@@ -127,15 +133,28 @@ export function validProfile(p) {
   );
 }
 export const validMatches = (m) => dated(m, (n) => isInt(n, -1, 6));
-export const FIELD_TESTS = Object.freeze(["sprint", "jump"]);
+/**
+ * Marcas de campo: state.fieldTests['YYYY-MM-DD'] = { sprint?, sprint30?, jump?, ir1? }.
+ * Rango válido por prueba. Sprint de 10 m (s) y salto (cm) conservan el rango
+ * amplio de siempre para no invalidar copias antiguas; sprint de 30 m en
+ * segundos; ir1 = metros del test intermitente 2×20 m (nivel 1), múltiplo de 40.
+ */
+export const FIELD_LIMITS = Object.freeze({
+  sprint: Object.freeze({ min: 0.01, max: 500 }),
+  jump: Object.freeze({ min: 0.01, max: 500 }),
+  sprint30: Object.freeze({ min: 1, max: 60 }),
+  ir1: Object.freeze({ min: 40, max: 5000, step: 40 }),
+});
+export const FIELD_TESTS = Object.freeze(Object.keys(FIELD_LIMITS));
+export function validFieldMark(test, value) {
+  const limit = Object.hasOwn(FIELD_LIMITS, test) ? FIELD_LIMITS[test] : null;
+  if (!limit || !inRange(value, limit.min, limit.max)) return false;
+  return !limit.step || (Number.isInteger(value) && value % limit.step === 0);
+}
 export const validFieldTests = (t) =>
   dated(
     t,
-    (r) =>
-      isRecord(r) &&
-      Object.entries(r).every(
-        ([k, n]) => FIELD_TESTS.includes(k) && inRange(n, 0.01, 500),
-      ),
+    (r) => isRecord(r) && Object.entries(r).every(([k, n]) => validFieldMark(k, n)),
   );
 export const WEIGHT_RANGE = Object.freeze({ min: 30, max: 250 });
 export const validBody = (b) =>
@@ -223,6 +242,7 @@ export function inspectState(value, validators = {}) {
     body: validBody,
     checkins: validCheckins,
     meta: validMeta,
+    football: validFootball,
     training: (v) => moduleCheck(validators.training, fallbackTraining, v),
     nutrition: (v) => moduleCheck(validators.nutrition, fallbackNutrition, v),
   };
@@ -263,6 +283,7 @@ function normalizeSections(value) {
       ]),
     );
   if (out.meta) out.meta = pick(out.meta, ["lastExport", "snoozeBackup", "setup", "tourDone", "ui"]);
+  if (out.football) out.football = normalizeFootball(out.football);
   return out;
 }
 /** Copia solo las claves previstas de la raíz (lo que se guarda y exporta). */
@@ -408,8 +429,9 @@ export function createStore(storage, validators = {}, now = () => new Date()) {
         storage.setItem(STORAGE_KEY, text);
         stored = storage.getItem(STORAGE_KEY);
       } catch (error) {
+        // «stale»: otra pestaña guardó datos más nuevos (storage.js); no se sobrescriben.
         throw Object.assign(new Error("storage failed"), {
-          code: "storage",
+          code: error?.code === "stale" ? "stale" : "storage",
           cause: error,
         });
       }
@@ -475,6 +497,12 @@ export function createStore(storage, validators = {}, now = () => new Date()) {
         }
       }
       removeBackup(storage);
+      // La fachada de storage.js vacía también IndexedDB y el espejo de localStorage.
+      try {
+        storage.clearAll?.();
+      } catch {
+        /* lo anterior ya borró las claves conocidas */
+      }
       store.state = defaults();
       store.status = "empty";
       store.bad = [];
@@ -494,6 +522,7 @@ const SECTION_NAMES = {
   body: "el peso corporal",
   checkins: "los check-ins",
   meta: "los ajustes",
+  football: "los partidos y entrenos con el equipo",
   training: "el entrenamiento",
   nutrition: "la alimentación",
   profile: "el perfil",

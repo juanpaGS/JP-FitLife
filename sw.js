@@ -7,7 +7,7 @@
  */
 'use strict';
 
-const CACHE_VERSION = 'v660bbc6361'; // generado por tools/update-sw.mjs
+const CACHE_VERSION = 'v4976b42fb8'; // generado por tools/update-sw.mjs
 const CACHE_PREFIX = 'fitlife-' + self.registration.scope + '-';
 const PRECACHE = `${CACHE_PREFIX}precache-${CACHE_VERSION}`;
 const RUNTIME = `${CACHE_PREFIX}runtime-${CACHE_VERSION}`;
@@ -23,10 +23,17 @@ const CORE = [
   'charts.js',
   'checkin.js',
   'dialog.js',
+  'fieldtests.css',
+  'fieldtests.js',
+  'foodtext.js',
+  'football-ui.js',
+  'football.css',
+  'football.js',
   'format.js',
   'forms.js',
   'icons.js',
   'insights.js',
+  'merge.js',
   'meta.js',
   'motion.js',
   'nutrition.css',
@@ -36,8 +43,12 @@ const CORE = [
   'profile.js',
   'progress.js',
   'reminder.js',
+  'scanner.js',
+  'share.js',
   'shell.js',
+  'shopping.js',
   'state.js',
+  'storage.js',
   'style.css',
   'theme.css',
   'tour.js',

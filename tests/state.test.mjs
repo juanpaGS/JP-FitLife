@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   BACKUP_KEY,
+  MAX_IMPORT_BYTES,
   STORAGE_KEY,
   ROOT_KEYS,
   checkState,
@@ -104,7 +105,7 @@ test("claves peligrosas, anidación y tamaños absurdos se rechazan", () => {
   assert.equal(scanSafety({ list: new Array(30_000).fill(0) }).code, "too-large");
   assert.equal(scanSafety({ s: "x".repeat(30_000) }).code, "too-large");
   assert.equal(scanSafety({ n: 1e999 }).code, "bad-value");
-  assert.equal(parseText("x".repeat(5_000_001)).code, "too-large");
+  assert.equal(parseText("x".repeat(MAX_IMPORT_BYTES + 1)).code, "too-large");
   assert.equal(parseText("{no json").code, "invalid-json");
   assert.equal(parseText(null).code, "invalid-json");
   assert.deepEqual(scanSafety(JSON.parse(json(defaults()))), { ok: true });

@@ -9,6 +9,7 @@
 import { dateKey, sessions, actualDay, shift, monday } from "./planner.js";
 import { icon, logo } from "./icons.js";
 import { createStore, isDateKey, normalizeState } from "./state.js";
+import { openStorage } from "./storage.js";
 import { esc, longDate } from "./format.js";
 import {
   tabs,
@@ -29,32 +30,39 @@ import { progressHTML, bindProgress, fillCharts } from "./progress.js";
 import { profileHTML, bindProfile } from "./profile.js";
 import { markExported, markSetup, shouldShowTour, uiAttributes, uiPrefs } from "./meta.js";
 import { watchForUpdates, createUpdateChecker } from "./update.js";
-import { initMotion, hideSplash, reveal, viewTransition, reducedMotion } from "./motion.js";
+import { initMotion, hideSplash, reveal, settle, viewTransition, reducedMotion, captureSkeleton, releaseSkeleton } from "./motion.js";
 import { startTour } from "./tour.js";
 
 /* ------------------------------ estado ---------------------------------- */
-function getStorage() {
-  try {
-    const s = window.localStorage;
-    s.getItem("fitlife.probe");
-    return s;
-  } catch {
-    return null;
-  }
-}
-const storage = getStorage() || {
-  getItem: () => null,
-  setItem() {
-    throw new Error("sin almacenamiento");
-  },
-  removeItem() {},
-};
+// IndexedDB con espejo en localStorage (storage.js). El estado se lee después de
+// abrir la base de datos; la pantalla de carga cubre esa espera (unos milisegundos).
+const storage = await openStorage({ onError: storageFailed, onStale: storageStale });
 // Los validadores de entrenamiento y alimentación viven en sus módulos, que se
 // cargan después: hasta entonces esas secciones se conservan tal cual y se
 // revalidan (store.adoptValidators) en cuanto llega cada módulo.
 const DEFER = () => true;
 const validators = { training: DEFER, nutrition: DEFER };
 const store = createStore(storage, validators);
+
+/** Una escritura asíncrona en IndexedDB falló (la del momento ya se dio por guardada). */
+function storageFailed({ mirrored } = {}) {
+  notice(
+    mirrored
+      ? "No se pudo guardar en la base de datos del dispositivo. De momento queda una copia en el navegador: exporta una copia desde Mi perfil por si acaso."
+      : "No se pudo guardar. Exporta una copia desde Mi perfil.",
+    { kind: "warn" },
+  );
+}
+/** Otra pestaña (u otra versión de FitLife) guardó datos más nuevos. */
+function storageStale() {
+  showBanner({
+    id: "stale",
+    kind: "warn",
+    role: "alert",
+    text: "<b>Tus datos han cambiado en otra ventana de FitLife.</b> Recarga para ver la versión más reciente; mientras tanto, aquí no se guardarán cambios.",
+    actions: [{ id: "reload", label: "Recargar", primary: true, onClick: () => location.reload() }],
+  });
+}
 
 /* ---------------------- módulos pesados (carga diferida) ---------------------- */
 const loaded = { gym: null, food: null };
@@ -120,7 +128,9 @@ function save() {
     notice(
       error.code === "blocked"
         ? "No se guardan cambios nuevos hasta que descargues la copia de los datos dañados (Mi perfil)."
-        : "No se pudo guardar. Exporta una copia desde Mi perfil.",
+        : error.code === "stale"
+          ? "No se ha guardado: tus datos cambiaron en otra ventana. Recarga FitLife para seguir."
+          : "No se pudo guardar. Exporta una copia desde Mi perfil.",
       { kind: "warn" },
     );
     throw error;
@@ -164,6 +174,7 @@ function applyUi(prefs = uiPrefs(store.state)) {
     if (value) root.setAttribute(attr, value);
     else root.removeAttribute(attr);
   }
+  storage.mirrorUi(prefs); // para el script de index.html en el próximo arranque
 }
 
 /** Interfaz que reciben las pantallas. */
@@ -184,6 +195,8 @@ const app = {
     return page;
   },
   store,
+  /** Fachada de almacenamiento (storage.js): kind, flush(), estimate(), persist(). */
+  storage,
   validators,
   /** Módulos de entrenamiento y alimentación (objetos vacíos mientras no han cargado). */
   get modules() {
@@ -215,9 +228,14 @@ const app = {
       store.replace(next);
     } catch (error) {
       store.state = previous;
-      notice(error.code === "blocked" ? "Descarga primero la copia de los datos dañados (Mi perfil)." : "No se pudo guardar la copia importada.", {
-        kind: "warn",
-      });
+      notice(
+        error.code === "blocked"
+          ? "Descarga primero la copia de los datos dañados (Mi perfil)."
+          : error.code === "stale"
+            ? "No se ha importado: tus datos cambiaron en otra ventana. Recarga FitLife e inténtalo de nuevo."
+            : "No se pudo guardar la copia importada.",
+        { kind: "warn" },
+      );
       return false;
     }
     date = today();
@@ -392,6 +410,8 @@ function render(options = {}) {
     return;
   }
   main.removeAttribute("aria-busy");
+  // Si había esqueleto, se queda encima un instante y se funde mientras aparece el contenido.
+  const skeleton = captureSkeleton(main);
   if (opts.enter) resetValues();
   if (page === "dashboard") {
     main.innerHTML = dashboardHTML(app);
@@ -415,7 +435,8 @@ function render(options = {}) {
   }
   // Revelado escalonado solo al entrar en una pantalla, nunca al repintar por un cambio.
   if (opts.enter) reveal(main);
-  else main.querySelectorAll("[data-reveal]").forEach((el) => el.classList.add("in"));
+  else settle(main);
+  releaseSkeleton(skeleton, main);
   animateValues(main);
   placeDayBlob(main, prevDay, !opts.enter);
   watchTitle();
@@ -437,9 +458,10 @@ function move(id, { push = true } = {}) {
     page = id;
     render({ enter: changed });
     window.scrollTo(0, 0);
+    delete document.documentElement.dataset.titleOff; // arriba del todo: vuelve el título grande
     // El foco pasa al título de la página: se anuncia y el siguiente Tab entra en el contenido.
     (document.querySelector("#page-title") || main).focus({ preventScroll: true });
-  }, dir);
+  }, dir, { kind: "tab" });
   const link = document.querySelector(`#sidebar .nav[data-page="${id}"]`);
   if (changed && link && !reducedMotion()) {
     link.classList.remove("bump");
@@ -458,7 +480,7 @@ function changeDate(next, { focus, scope } = {}) {
     date = next;
     rememberDate();
     render({ focus, fromDay: scope === "day" ? fromDay : -1 });
-  }, dir);
+  }, dir, { kind: "date" });
   if (t) t.finished.finally(() => delete root.dataset.vtScope).catch(() => {});
   else delete root.dataset.vtScope;
 }
@@ -555,7 +577,15 @@ function announceLoad() {
         : `${what} Hemos guardado una copia del contenido original en este navegador; también puedes descargarla desde Mi perfil.`,
       actions: [download, ok],
     });
-  } else if (store.status === "unavailable" || !getStorage()) {
+  } else if (storage.kind === "unavailable") {
+    showBanner({
+      id: "data",
+      kind: "warn",
+      role: "alert",
+      text: "No se pudo abrir la base de datos de FitLife. Tus datos siguen guardados en este dispositivo: recarga la página. Hasta entonces no se guardarán cambios.",
+      actions: [{ id: "reload", label: "Recargar", primary: true, onClick: () => location.reload() }],
+    });
+  } else if (store.status === "unavailable" || storage.kind === "memory") {
     showBanner({
       id: "data",
       kind: "warn",
@@ -564,6 +594,27 @@ function announceLoad() {
       actions: [ok],
     });
   }
+  if (storage.foreign)
+    showBanner({
+      id: "foreign",
+      kind: "warn",
+      role: "alert",
+      text: "Una versión anterior de FitLife guardó cambios en este navegador que no están en tus datos. Descárgalos y usa «Importar copia → Combinar» en Mi perfil para recuperarlos.",
+      actions: [
+        {
+          id: "download",
+          label: "Descargar",
+          primary: true,
+          onClick: () => {
+            app.download("fitlife-version-anterior.json", "application/json", storage.foreign);
+            storage.dropForeign();
+            hideBanner("foreign");
+            notice("Datos de la versión anterior descargados.", { kind: "success" });
+          },
+        },
+        { id: "discard", label: "Descartar", onClick: () => (storage.dropForeign(), hideBanner("foreign")) },
+      ],
+    });
 }
 
 /* ------------------------- service worker ------------------------------- */

@@ -1,0 +1,680 @@
+/* FitLife · fútbol: carga del futbolista y ficha de partido (football-ui.js).
+   Reutiliza los tokens y primitivas de theme.css (fx-glass, fx-ring, fx-flat, fx-press, fx-pop).
+   Todo el texto en rem (escala con html[data-text]); objetivos táctiles ≥44 px. */
+
+/* ----------------------------- colores de zona ----------------------------- */
+.fb-load,
+.fb-day,
+.fb-season {
+  --fb-gym: #b98cf5;
+  --fb-team: #a9c8ff;
+  --fb-match: #e6d08a;
+}
+:is(.fb-gauge, .fb-zone, .fb-advice)[data-zone] {
+  --zone: var(--muted);
+}
+:is(.fb-gauge, .fb-zone, .fb-advice)[data-zone="low"] {
+  --zone: var(--info);
+}
+:is(.fb-gauge, .fb-zone, .fb-advice)[data-zone="ok"] {
+  --zone: var(--ok);
+}
+:is(.fb-gauge, .fb-zone, .fb-advice)[data-zone="high"] {
+  --zone: var(--warn);
+}
+:is(.fb-gauge, .fb-zone, .fb-advice)[data-zone="spike"] {
+  --zone: var(--danger);
+}
+
+/* antetítulo de las tarjetas: el global mide 12 px; aquí, 13 px como mínimo */
+:is(.fb-load, .fb-day, .fb-season) .eyebrow {
+  font-size: 0.8125rem;
+}
+
+/* ------------------------- medidor aguda:crónica ------------------------- */
+.fb-load-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 20px;
+  margin: 6px 0 4px;
+}
+.fb-load-text {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+.fb-gauge {
+  position: relative;
+  flex: none;
+  width: 128px;
+  height: 128px;
+}
+/* el anillo se abre por abajo: 270° de arco, empezando a las 7 y media */
+.fb-gauge .fx-ring,
+.fb-gauge .fb-band {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(135deg);
+}
+.fb-gauge .fx-ring circle {
+  stroke-width: 4.5;
+}
+.fb-gauge .fx-ring-track {
+  stroke-dasharray: 89.54 200; /* 0,75 × 2π·19 */
+  stroke-linecap: round;
+}
+.fb-gauge .fx-ring-arc {
+  stroke: var(--zone);
+  stroke-dasharray: 0.75 1;
+  stroke-dashoffset: calc(0.75 - min(var(--pct), 1) * 0.75);
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--zone) 55%, transparent));
+  transition:
+    stroke-dashoffset var(--dur-5) var(--ease-out),
+    stroke var(--dur-4) var(--ease-out),
+    filter var(--dur-4) var(--ease-out);
+}
+/* franja 0,8–1,3 («en tu rango») por dentro del arco */
+.fb-band circle {
+  fill: none;
+  stroke: var(--ok);
+  stroke-width: 2;
+  stroke-opacity: 0.75;
+}
+.fb-gauge > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  line-height: 1.1;
+}
+.fb-gauge > span b {
+  font-size: 1.75rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.fb-gauge > span small {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.fb-zone {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  border: 1.5px solid var(--zone);
+  background: color-mix(in srgb, var(--zone) 14%, transparent);
+  color: var(--zone);
+  font-weight: 800;
+  font-size: 0.9375rem;
+  transition:
+    color var(--dur-4) var(--ease-out),
+    border-color var(--dur-4) var(--ease-out);
+}
+.fb-zone::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.fb-week-ua {
+  margin: 0;
+}
+.fb-week-ua b {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.fb-week-avg {
+  margin: 4px 0 0;
+}
+
+/* --------------------------- barras de los 7 días --------------------------- */
+.fb-days {
+  margin: 14px 0 0;
+}
+.fb-days-plot,
+.fb-days-labels {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.fb-days-plot {
+  height: 110px;
+  align-items: end;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--line);
+}
+.fb-col {
+  position: relative;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: 8px 8px 0 0;
+}
+.fb-col.is-selected {
+  background: rgb(255 244 214 / 0.07);
+}
+.fb-stack {
+  display: flex;
+  flex-direction: column-reverse; /* el gimnasio abajo, el partido arriba */
+  gap: 2px;
+  width: min(100%, 30px);
+  height: 100%;
+  transform-origin: center bottom;
+  transform: scaleY(min(var(--pct), 1));
+  transition: transform var(--dur-4) var(--ease-out) calc(var(--i, 0) * 55ms);
+}
+.fb-seg {
+  display: block;
+  flex-basis: 0;
+  min-height: 3px;
+  border-radius: 5px;
+}
+.fb-seg-gym {
+  background: var(--fb-gym);
+}
+.fb-seg-team {
+  background: repeating-linear-gradient(135deg, var(--fb-team) 0 5px, #7ea6f0 5px 9px);
+}
+.fb-seg-match {
+  background: var(--fb-match);
+}
+.fb-col.is-today .fb-stack {
+  filter: drop-shadow(0 0 6px rgb(243 227 168 / 0.5));
+}
+.fb-missing {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px dashed var(--control);
+  border-radius: 50%;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 800;
+}
+.fb-days-labels {
+  margin-top: 6px;
+  text-align: center;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.fb-days-labels .is-selected {
+  color: var(--ink);
+}
+.fb-days-labels .is-today {
+  color: var(--gold-text);
+  text-decoration: underline 2px;
+  text-underline-offset: 4px;
+}
+.fb-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+/* --------------------------------- consejo --------------------------------- */
+.fb-advice {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--zone);
+  border-left-width: 5px;
+  background: color-mix(in srgb, var(--zone) 10%, transparent);
+}
+.fb-advice p {
+  margin: 6px 0;
+}
+.fb-advice-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  color: var(--zone);
+}
+.fb-notes-list {
+  margin: 10px 0 0;
+  padding-left: 1.2rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+/* ----------------------------- ficha del día ----------------------------- */
+.fb-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.fb-facts > div {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  min-width: 0;
+}
+.fb-facts dt {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.fb-facts dd {
+  margin: 2px 0 0;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.fb-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+.fb-res-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  font-size: 1rem;
+  font-weight: 900;
+}
+.fb-res-win {
+  color: var(--ok);
+}
+.fb-res-draw {
+  color: var(--warn);
+}
+.fb-res-loss {
+  color: var(--danger);
+}
+.fb-res-none {
+  color: var(--muted);
+}
+.fb-result .fb-res-mark {
+  animation: fb-in var(--dur-4) var(--ease-spring) both;
+}
+@keyframes fb-in {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+.fb-extra,
+.fb-painline {
+  margin: 6px 0;
+}
+.fb-tag {
+  display: inline-block;
+  margin: 2px 0;
+  padding: 2px 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--control);
+  font-size: 0.875rem;
+}
+.fb-notes {
+  overflow-wrap: anywhere;
+}
+
+/* -------------------------------- temporada -------------------------------- */
+.fb-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.fb-kpi {
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  min-width: 0;
+}
+.fb-kpi dt {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.fb-kpi dd {
+  margin: 2px 0 0;
+  font-size: 1.5rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.fb-wdl p {
+  margin: 8px 0;
+}
+.fb-wdl-bar {
+  display: flex;
+  gap: 3px;
+  height: 12px;
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  background: var(--track);
+}
+.fb-wdl-bar i {
+  display: block;
+  flex-basis: 0;
+  background: currentColor;
+}
+.fb-season-lines {
+  margin: 12px 0;
+  padding-left: 1.2rem;
+}
+.fb-season-lines li {
+  margin: 4px 0;
+}
+.fb-matches {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.fb-match {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-md);
+  background: var(--glass-flat);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fb-match:hover {
+  border-color: var(--control);
+}
+.fb-match:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+.fb-match-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.fb-match-text small {
+  color: var(--muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.fb-match-edit {
+  flex: none;
+  color: var(--gold-text);
+}
+
+/* ---------------------------------- ficha ---------------------------------- */
+dialog:has(.fb-sheet) {
+  width: min(600px, calc(100vw - 24px));
+}
+.fb-sheet .fb-intro {
+  margin: 0 0 12px;
+  color: var(--muted);
+}
+.fb-sheet fieldset {
+  border: 0;
+  padding: 0;
+  margin: 16px 0 0;
+  min-width: 0;
+}
+.fb-sheet legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 700;
+}
+.fb-sheet legend small,
+.fb-sheet label small {
+  font-weight: 450;
+  color: var(--muted);
+}
+.fb-sheet .dialog-body > .field,
+.fb-match-only > .field {
+  margin-top: 16px;
+}
+.fb-sheet .fb-scale .scale-opts {
+  max-width: none;
+}
+.fb-rpe-text {
+  font-weight: 700;
+}
+.fb-kind-opts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1.5px solid var(--control);
+  border-radius: var(--r-md);
+}
+.fb-kind-opts label {
+  position: relative;
+  display: block;
+}
+.fb-kind-opts input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.fb-kind-opts span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 10px;
+  border-radius: calc(var(--r-md) - 4px);
+  font-weight: 750;
+  text-align: center;
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out);
+}
+.fb-kind-opts input:checked + span {
+  background: var(--gold-fill);
+  color: var(--on-gold);
+  box-shadow: var(--gold-shadow);
+}
+.fb-kind-opts input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.fb-pair-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.fb-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.fb-chip {
+  position: relative;
+  display: block;
+}
+.fb-chip input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.fb-chip > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1.5px solid var(--control);
+  border-radius: var(--r-pill);
+  background: var(--glass-flat);
+  font-weight: 650;
+  transition:
+    transform var(--dur-2) var(--ease-spring),
+    background-color var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out);
+}
+.fb-chip-check {
+  width: 0;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 22;
+  stroke-dashoffset: 22;
+  transition:
+    width var(--dur-2) var(--ease-out),
+    stroke-dashoffset var(--dur-3) var(--ease-out);
+}
+.fb-chip input:active + span {
+  transform: scale(0.95);
+}
+.fb-chip input:checked + span {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  border-color: var(--danger);
+  color: var(--ink);
+}
+.fb-chip input:checked + span .fb-chip-check {
+  width: 18px;
+  stroke-dashoffset: 0;
+  color: var(--danger);
+}
+.fb-chip input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+.fb-sheet textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  resize: vertical;
+}
+
+/* ------------------- Entrenamiento: campo «Duración (min)» ------------------- */
+.training .tr-minutes {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+}
+.training .tr-minutes .tr-input {
+  max-width: 8rem;
+}
+
+/* ---------------------------- pantallas estrechas ---------------------------- */
+@media (max-width: 380px) {
+  .fb-load-top {
+    justify-content: center;
+  }
+  .fb-days-plot,
+  .fb-days-labels {
+    gap: 3px;
+  }
+  .fb-kind-opts {
+    grid-template-columns: 1fr;
+  }
+}
+html[data-text="xlarge"] .fb-kind-opts,
+html[data-text="xlarge"] .fb-pair-grid {
+  grid-template-columns: 1fr;
+}
+html[data-text="large"] .fb-gauge,
+html[data-text="xlarge"] .fb-gauge {
+  width: 144px;
+  height: 144px;
+}
+
+/* ------------------------------- alto contraste ------------------------------- */
+html[data-contrast="high"] .fb-col.is-selected {
+  outline: 1.5px solid var(--control);
+}
+html[data-contrast="high"] .fb-seg,
+html[data-contrast="high"] .fb-swatch {
+  outline: 1px solid var(--bg);
+}
+html[data-contrast="high"] .fb-zone,
+html[data-contrast="high"] .fb-advice {
+  background: var(--bg);
+}
+html[data-contrast="high"] .fb-match,
+html[data-contrast="high"] .fb-chip > span,
+html[data-contrast="high"] .fb-kind-opts {
+  border-color: var(--control);
+}
+html[data-contrast="high"] .fb-band circle {
+  stroke-opacity: 1;
+}
+
+/* ------------------------------ movimiento reducido ------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  .fb-stack,
+  .fb-gauge .fx-ring-arc,
+  .fb-chip > span,
+  .fb-chip-check {
+    transition: none !important;
+  }
+  .fb-result .fb-res-mark {
+    animation: none !important;
+  }
+}
+html[data-motion="reduced"] .fb-stack,
+html[data-motion="reduced"] .fb-gauge .fx-ring-arc,
+html[data-motion="reduced"] .fb-chip > span,
+html[data-motion="reduced"] .fb-chip-check {
+  transition: none !important;
+}
+html[data-motion="reduced"] .fb-result .fb-res-mark {
+  animation: none !important;
+}
+
+/* ---------------------------- colores forzados ---------------------------- */
+@media (forced-colors: active) {
+  .fb-gauge .fx-ring-arc {
+    stroke: CanvasText;
+    filter: none;
+  }
+  .fb-band circle {
+    stroke: Highlight;
+  }
+  .fb-seg,
+  .fb-swatch,
+  .fb-wdl-bar i {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+  }
+  .fb-zone,
+  .fb-advice,
+  .fb-match,
+  .fb-chip > span,
+  .fb-kind-opts span {
+    border: 1px solid CanvasText;
+  }
+  .fb-chip input:checked + span,
+  .fb-kind-opts input:checked + span {
+    background: Highlight;
+    color: HighlightText;
+    forced-color-adjust: none;
+  }
+}
