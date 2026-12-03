@@ -150,6 +150,15 @@ const validCheckin = (c) =>
   isInt(c.soreness, 1, 5) &&
   (c.mood === undefined || c.mood === null || isInt(c.mood, 1, 5));
 export const validCheckins = (c) => dated(c, validCheckin);
+export const UI_TEXT = Object.freeze(["normal", "large", "xlarge"]);
+export const UI_MOTION = Object.freeze(["system", "reduced"]);
+/** Preferencias de lectura: { text?: 'normal'|'large'|'xlarge', contrast?: bool, motion?: 'system'|'reduced' }. */
+export const validUi = (u) =>
+  isRecord(u) &&
+  Object.keys(u).every((k) => ["text", "contrast", "motion"].includes(k)) &&
+  (u.text === undefined || UI_TEXT.includes(u.text)) &&
+  (u.contrast === undefined || typeof u.contrast === "boolean") &&
+  (u.motion === undefined || UI_MOTION.includes(u.motion));
 export const validMeta = (m) =>
   isRecord(m) &&
   (m.lastExport === undefined ||
@@ -159,7 +168,9 @@ export const validMeta = (m) =>
     (isRecord(m.setup) &&
       Object.entries(m.setup).every(
         ([k, v]) => ["profile", "week", "dismissed"].includes(k) && typeof v === "boolean",
-      )));
+      ))) &&
+  (m.tourDone === undefined || typeof m.tourDone === "boolean") &&
+  (m.ui === undefined || validUi(m.ui));
 
 /* Reserva para cuando el módulo no exporta su validador. */
 const validSets = (sets) =>
@@ -251,7 +262,7 @@ function normalizeSections(value) {
         pick(c, ["sleepHours", "energy", "soreness", "mood"]),
       ]),
     );
-  if (out.meta) out.meta = pick(out.meta, ["lastExport", "snoozeBackup", "setup"]);
+  if (out.meta) out.meta = pick(out.meta, ["lastExport", "snoozeBackup", "setup", "tourDone", "ui"]);
   return out;
 }
 /** Copia solo las claves previstas de la raíz (lo que se guarda y exporta). */
@@ -392,15 +403,53 @@ export function createStore(storage, validators = {}, now = () => new Date()) {
       if (store.blocked)
         throw Object.assign(new Error("save blocked"), { code: "blocked" });
       const text = JSON.stringify(normalizeState(store.state));
+      let stored;
       try {
         storage.setItem(STORAGE_KEY, text);
+        stored = storage.getItem(STORAGE_KEY);
       } catch (error) {
         throw Object.assign(new Error("storage failed"), {
           code: "storage",
           cause: error,
         });
       }
+      // Algunos navegadores (modo privado, cuota llena) fallan sin lanzar: se comprueba lo escrito.
+      if (typeof stored !== "string" || stored.length !== text.length)
+        throw Object.assign(new Error("storage did not persist"), { code: "storage" });
       return true;
+    },
+    /**
+     * Los validadores de entrenamiento y alimentación llegan con su módulo
+     * (carga diferida). Revalida esas secciones al recibirlos y, si alguna no
+     * es válida, guarda una copia del texto original y la descarta, igual que
+     * haría loadState. Devuelve la lista de secciones descartadas.
+     */
+    adoptValidators(next = {}) {
+      Object.assign(validators, next);
+      const bad = ["training", "nutrition"].filter(
+        (key) =>
+          store.state[key] !== undefined &&
+          !moduleCheck(validators[key], key === "training" ? fallbackTraining : fallbackNutrition, store.state[key]),
+      );
+      if (!bad.length) return [];
+      let raw = null;
+      try {
+        raw = storage.getItem(STORAGE_KEY);
+      } catch {
+        raw = null;
+      }
+      if (raw) {
+        const saved = backupCorrupt(storage, raw, now);
+        if (!saved) {
+          store.blocked = true;
+          store.held = raw;
+        }
+      }
+      for (const key of bad) delete store.state[key];
+      store.status = "recovered";
+      store.bad = [...new Set([...store.bad, ...bad])];
+      store.problem ||= "section";
+      return bad;
     },
     /** Sustituye todo el estado (importación). */
     replace(next) {

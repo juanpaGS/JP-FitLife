@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { barChart, chartWithTable, dataTable, labelIndexes, lineChart, niceScale } from "../charts.js";
+import { barChart, chartWithTable, dataTable, endLabelPlacement, labelIndexes, lineChart, niceScale, textWidth } from "../charts.js";
 import {
   FIELD_TEST_INFO,
   fieldSeries,
@@ -99,6 +99,85 @@ test("barras: valores, objetivos y días sin registro", () => {
   for (const [, h] of svg.matchAll(/class="chart-bar"[^>]*height="([\d.]+)"/g)) assert.ok(Number(h) <= 220);
   const narrow = noBad(barChart({ bars: Array.from({ length: 14 }, (_, i) => ({ label: String(i + 1), value: i * 100 })), width: 300, label: "x", formatY: String }));
   assert.ok((narrow.match(/<text class="chart-text" x="[\d.]+" y="212"/g) || []).length <= 6);
+});
+
+/* ------------------- etiqueta del último punto (QA M4) ------------------- */
+const BOX = { x0: 46, x1: 244, y0: 14, y1: 170 };
+// ¿La polilínea (más el radio de los puntos) pisa la caja de tinta de la etiqueta?
+function crosses(pts, place, textW, fontSize = 13) {
+  const left = place.anchor === "middle" ? place.x - textW / 2 : place.x - textW;
+  const box = { x0: left - 4.5, x1: left + textW + 4.5, y0: place.y - fontSize * 0.75 - 4.5, y1: place.y + 4.5 };
+  const inside = (p) => p.x >= box.x0 && p.x <= box.x1 && p.y >= box.y0 && p.y <= box.y1;
+  if (pts.some(inside)) return true;
+  for (let i = 1; i < pts.length; i++)
+    for (let t = 0; t <= 1; t += 0.01) if (inside({ x: pts[i - 1].x + (pts[i].x - pts[i - 1].x) * t, y: pts[i - 1].y + (pts[i].y - pts[i - 1].y) * t })) return true;
+  return false;
+}
+const within = (place, fontSize = 13) => place.y - fontSize * 0.75 >= 2 && place.y <= BOX.y1 - 3;
+
+test("etiqueta final: al lado contrario de la línea y dentro del dibujo", () => {
+  const w = textWidth("4,8");
+  assert.ok(w >= 13 * 1.5 && w <= 13 * 2.5);
+  const cases = {
+    // la línea baja hasta el punto (captura de QA: 4,9 → 4,8): debajo
+    baja: { pts: [{ x: 46, y: 14 }, { x: 244, y: 118 }], side: "below" },
+    // sube hasta el punto: encima
+    sube: { pts: [{ x: 46, y: 150 }, { x: 244, y: 60 }], side: "above" },
+    // plana: encima
+    plana: { pts: [{ x: 46, y: 92 }, { x: 145, y: 92 }, { x: 244, y: 92 }], side: "above" },
+    // sube hasta el borde superior: no cabe encima → debajo de la línea
+    techo: { pts: [{ x: 46, y: 170 }, { x: 244, y: 14 }], side: "below" },
+    // baja hasta el eje: no cabe debajo → encima de la línea
+    suelo: { pts: [{ x: 46, y: 14 }, { x: 244, y: 170 }], side: "above" },
+    // muchos puntos con un pico hacia abajo justo antes del último: encima
+    pico: { pts: [...Array.from({ length: 28 }, (_, i) => ({ x: 46 + i * 7, y: 60 + (i % 2) * 6 })), { x: 237, y: 140 }, { x: 244, y: 50 }], side: "above" },
+  };
+  for (const [name, { pts, side }] of Object.entries(cases)) {
+    for (const fontSize of [13, 16.25]) {
+      const textW = textWidth("71,4", fontSize);
+      const place = endLabelPlacement({ pts, box: BOX, textW, fontSize });
+      assert.equal(place.side, side, `${name} @${fontSize}px`);
+      assert.equal(place.anchor, "end");
+      assert.ok(within(place, fontSize), `${name} @${fontSize}px dentro del dibujo`);
+      assert.ok(!crosses(pts, place, textW, fontSize), `${name} @${fontSize}px no pisa la línea`);
+      assert.ok(place.x <= BOX.x1 - 2);
+    }
+  }
+  // Un solo punto: centrada encima, sin salirse por los lados.
+  const one = endLabelPlacement({ pts: [{ x: 145, y: 92 }], box: BOX, textW: 30 });
+  assert.deepEqual([one.anchor, one.side, one.x], ["middle", "above", 145]);
+  const corner = endLabelPlacement({ pts: [{ x: 244, y: 92 }], box: BOX, textW: 30 });
+  assert.ok(corner.x + 15 <= BOX.x1);
+});
+
+test("gráfico de línea: la etiqueta final no la cruza la línea y lleva el degradado en coordenadas del dibujo", () => {
+  const svg = lineChart({
+    points: [{ x: "2026-11-12", y: 4.9 }, { x: "2026-11-26", y: 4.8 }],
+    width: 258,
+    height: 200,
+    label: "Sprint",
+    formatY: fmt,
+    formatX: String,
+  });
+  const dots = [...svg.matchAll(/class="chart-dot" cx="([\d.]+)" cy="([\d.]+)"/g)].map((m) => +m[2]);
+  const [, , ly] = svg.match(/class="chart-text chart-strong" x="([\d.]+)" y="([\d.]+)"/);
+  assert.ok(+ly - 13 * 0.75 > dots[1], "baja hasta el último punto: la etiqueta va debajo");
+  assert.match(svg, />4,8</);
+  // Serie plana: con objectBoundingBox (caja de alto 0) la línea no se pintaría.
+  const flat = lineChart({ points: [{ x: "2026-11-01", y: 70 }, { x: "2026-11-02", y: 70 }], label: "x", formatY: fmt, formatX: String });
+  assert.match(flat, /<linearGradient id="chart-line-\d+" gradientUnits="userSpaceOnUse"/);
+  noBad(flat);
+});
+
+test("barras: las cifras no se salen del dibujo ni se pisan entre vecinas", () => {
+  // 15 es justo el máximo de la escala: la cifra no cabe encima y va dentro de la barra.
+  const svg = noBad(barChart({ bars: [{ label: "a", value: 15 }, { label: "b", value: 5 }], width: 640, height: 220, label: "x", formatY: String, valueLabels: true }));
+  for (const [, y] of svg.matchAll(/class="chart-text chart-strong" x="[\d.]+" y="([\d.]+)"/g)) assert.ok(+y - 13 * 0.75 >= 2 && +y <= 220 - 30);
+  // Cifras anchas en huecos estrechos: no se muestran (se leen en la tabla).
+  const many = barChart({ bars: Array.from({ length: 8 }, (_, i) => ({ label: String(i), value: 4000 + i })), width: 390, label: "x", formatY: String, valueLabels: true, fontSize: 16.25 });
+  assert.doesNotMatch(many, /chart-strong/);
+  const roomy = barChart({ bars: Array.from({ length: 8 }, (_, i) => ({ label: String(i), value: 4000 + i })), width: 900, label: "x", formatY: String, valueLabels: true });
+  assert.equal((roomy.match(/chart-strong/g) || []).length, 8);
 });
 
 test("tabla alternativa con cabeceras y filas", () => {

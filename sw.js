@@ -7,7 +7,7 @@
  */
 'use strict';
 
-const CACHE_VERSION = 'v1b1325592a'; // generado por tools/update-sw.mjs
+const CACHE_VERSION = 'v660bbc6361'; // generado por tools/update-sw.mjs
 const CACHE_PREFIX = 'fitlife-' + self.registration.scope + '-';
 const PRECACHE = `${CACHE_PREFIX}precache-${CACHE_VERSION}`;
 const RUNTIME = `${CACHE_PREFIX}runtime-${CACHE_VERSION}`;
@@ -28,6 +28,7 @@ const CORE = [
   'icons.js',
   'insights.js',
   'meta.js',
+  'motion.js',
   'nutrition.css',
   'nutrition.js',
   'panel.js',
@@ -38,6 +39,8 @@ const CORE = [
   'shell.js',
   'state.js',
   'style.css',
+  'theme.css',
+  'tour.js',
   'training.css',
   'training.js',
   'ui.js',
@@ -54,8 +57,9 @@ const CORE = [
 // Opcionales: se cachean solo si existen (un 404 se ignora sin romper nada).
 // <generated:optional>
 const OPTIONAL = [
-  'assets/hero.jpg',
-  'assets/meal.jpg',
+  'assets/hero.webp',
+  'assets/logo.svg',
+  'assets/meal.webp',
   'assets/exercises/Band_Assisted_Pull-Up-0.jpg',
   'assets/exercises/Band_Assisted_Pull-Up-1.jpg',
   'assets/exercises/Band_Hip_Adductions-0.jpg',

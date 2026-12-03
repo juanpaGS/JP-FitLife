@@ -1,9 +1,10 @@
 /* panel.js — pantalla «Mi panel»: primeros pasos, sesión del día, check-in,
  * semana, balance de alimentación y recordatorio de copia. */
-import { sessions } from "./planner.js";
+import { sessions, monday, shift } from "./planner.js";
 import { icon } from "./icons.js";
 import { esc, num, longDate, shortDate, plural } from "./format.js";
-import { goto, heading, safe, typeIcon, weekCard } from "./ui.js";
+import { barHTML, btnClass, countHTML, goto, heading, ratio, ringHTML, safe, typeIcon, weekCard } from "./ui.js";
+import { confirmButton } from "./shell.js";
 import { adviceFor, getCheckin, saveCheckin } from "./checkin.js";
 import { backupReminder, markSetup, setupSteps, showSetup, snoozeBackup } from "./meta.js";
 import { autoClear, describedBy, errorSlot, showErrors } from "./forms.js";
@@ -30,7 +31,7 @@ function setupCard(app) {
     })
     .join("");
   return (
-    `<section class="card setup-card" aria-labelledby="setup-title"><span class="eyebrow">${icon("bolt", 16)} PRIMEROS PASOS</span>` +
+    `<section class="card fx-glass setup-card" aria-labelledby="setup-title" data-reveal><span class="eyebrow">${icon("bolt", 16)} PRIMEROS PASOS</span>` +
     `<h2 id="setup-title">Personaliza FitLife en tres pasos</h2>` +
     (sample
       ? `<p class="muted">Ahora ves un <b>perfil de ejemplo</b> (${num(state.profile.weight, 0)} kg, ${state.profile.height} cm, sin nombre): los objetivos son genéricos hasta que completes tus datos.</p>`
@@ -70,9 +71,9 @@ function checkinCard(app) {
   const current = getCheckin(state, date);
   const label = date === today ? "hoy" : `el ${longDate(date)}`;
   if (date > today)
-    return `<section class="card checkin" aria-labelledby="checkin-title"><h2 id="checkin-title">Check-in diario</h2><p class="muted">El check-in se hace el mismo día o después. Elige hoy o un día pasado en tu semana para registrarlo.</p></section>`;
+    return `<section class="card fx-glass checkin" aria-labelledby="checkin-title" data-reveal><h2 id="checkin-title">Check-in diario</h2><p class="muted">El check-in se hace el mismo día o después. Elige hoy o un día pasado en tu semana para registrarlo.</p></section>`;
   return (
-    `<section class="card checkin" aria-labelledby="checkin-title"><span class="eyebrow">${icon("clock", 16)} CHECK-IN DIARIO</span>` +
+    `<section class="card fx-glass checkin" aria-labelledby="checkin-title" data-reveal><span class="eyebrow">${icon("clock", 16)} CHECK-IN DIARIO</span>` +
     `<h2 id="checkin-title">¿Cómo te encuentras ${esc(label)}?</h2>` +
     `<p class="muted">Tarda menos de un minuto. Solo te sugerimos cómo ajustar el esfuerzo y te explicamos por qué: el plan no cambia solo.</p>` +
     `<form id="checkin" novalidate><div class="field"><label for="checkin-sleep">Horas de sueño de la última noche</label>` +
@@ -81,7 +82,7 @@ function checkinCard(app) {
     scale("energy", "Energía", "muy baja", "muy alta", current?.energy) +
     scale("soreness", "Dolor muscular", "ninguno", "muy fuerte", current?.soreness) +
     scale("mood", "Ánimo", "muy bajo", "muy alto", current?.mood, { optional: true }) +
-    `<button class="btn" type="submit">${current ? "Actualizar check-in" : "Guardar check-in"}</button></form>` +
+    `<button class="${btnClass("btn")}" type="submit">${current ? "Actualizar check-in" : "Guardar check-in"}</button></form>` +
     adviceHTML(current ? adviceFor(current, app.ctx().day) : null) +
     `</section>`
   );
@@ -94,9 +95,9 @@ function reminderCard(app) {
     ? `Llevas ${plural(r.days, "día", "días")} registrando datos y todavía no has exportado ninguna copia.`
     : `Tu última copia es de hace ${plural(r.days, "día", "días")} y desde entonces has añadido datos.`;
   return (
-    `<section class="card reminder" aria-labelledby="reminder-title"><h2 id="reminder-title">Haz una copia de tus datos</h2>` +
+    `<section class="card fx-glass reminder" aria-labelledby="reminder-title" data-reveal><span class="eyebrow">${icon("bell", 16)} COPIA DE SEGURIDAD</span><h2 id="reminder-title">Haz una copia de tus datos</h2>` +
     `<p>${when} Tus datos viven solo en este navegador: una copia te protege si se borra el almacenamiento o cambias de móvil.</p>` +
-    `<div class="rowactions"><button type="button" class="btn" data-action="export-now">Exportar copia ahora</button>` +
+    `<div class="rowactions"><button type="button" class="${btnClass("btn")}" data-action="export-now">${icon("download", 18)} Exportar copia ahora</button>` +
     `<button type="button" class="textbtn" data-action="snooze-backup">Recordármelo en 7 días</button></div></section>`
   );
 }
@@ -104,9 +105,24 @@ function reminderCard(app) {
 function waterRow(n) {
   const w = n.water;
   if (!w || !Number.isFinite(w.ml) || !(w.target > 0)) return "";
-  const pct = Math.min(100, (100 * w.ml) / w.target);
   const litres = (v) => num(v / 1000, 1);
-  return `<div class="water"><b>Agua</b><div class="track" aria-hidden="true"><i style="width:${pct}%"></i></div><small>${litres(w.ml)} / ${litres(w.target)} L</small></div>`;
+  return `<div class="water"><b>Agua</b>${barHTML("water", ratio(w.ml, w.target), "fx-bar-cool")}<small>${litres(w.ml)} / ${litres(w.target)} L</small></div>`;
+}
+
+const GYM_DAYS = new Set(["strength", "core", "activation"]);
+/** Sesiones de gimnasio hechas y previstas en la semana de `date`. */
+function weekSessions(app) {
+  const start = monday(app.date);
+  let planned = 0;
+  let done = 0;
+  for (let i = 0; i < 7; i++) {
+    const d = shift(start, i);
+    const day = app.dayFor(d);
+    const sets = safe(() => app.modules.gym.trainingSummary({ date: d, day, state: app.state }).sets, 0);
+    if (GYM_DAYS.has(day)) planned++;
+    if (sets > 0) done++;
+  }
+  return { planned: Math.max(planned, done), done };
 }
 
 export function dashboardHTML(app) {
@@ -115,31 +131,37 @@ export function dashboardHTML(app) {
   const [title, , desc] = sessions[c.day];
   const n = safe(() => app.modules.food.nutritionSummary(c), EMPTY_SUMMARY);
   const tr = safe(() => app.modules.gym.trainingSummary(c), { sets: 0, exercises: 0 });
+  const wk = weekSessions(app);
   const first = state.profile.name.split(" ")[0];
   const tag = date === today ? "SESIÓN DE HOY" : `SESIÓN DEL ${shortDate(date).toUpperCase()}`;
+  const kcal = Math.round(n.kcal || 0);
+  const kcalTarget = Math.round(n.targets?.kcal || 0);
   const macros = [
     ["protein", "Proteína"],
-    ["carbs", "Carbohidratos"],
+    ["carbs", "Hidratos"],
     ["fat", "Grasas"],
   ]
     .map(([k, label]) => {
       const target = n.targets?.[k] || 0;
-      return `<div><div class="track" aria-hidden="true"><i style="width:${Math.min(100, (100 * (n[k] || 0)) / (target || 1))}%"></i></div><b>${label}</b><small>${Math.round(n[k] || 0)} / ${Math.round(target)} g</small></div>`;
+      return `<div>${barHTML("macro-" + k, ratio(n[k] || 0, target))}<b>${label}</b><small>${Math.round(n[k] || 0)} / ${Math.round(target)} g</small></div>`;
     })
     .join("");
   return (
     heading(first ? `Hola, ${first}` : "Mi panel", "Tu entrenamiento y alimentación, día a día.", "PANEL DE RENDIMIENTO") +
     (showSetup(state) ? setupCard(app) : "") +
-    `<section class="hero" aria-labelledby="hero-title"><div class="hero-text"><span class="herotag">${icon(typeIcon[c.day], 15)} ${esc(tag)}</span>` +
+    `<section class="hero" aria-labelledby="hero-title" data-reveal><div class="hero-media" aria-hidden="true"></div><div class="hero-text"><span class="herotag">${icon(typeIcon[c.day], 16)} ${esc(tag)}</span>` +
     `<h2 id="hero-title">${esc(title)}</h2><p>${esc(desc)}</p>${goto("training", "Ver mi sesión", "limebtn")}</div>` +
     `<div class="photocap" aria-hidden="true">FITLIFE &nbsp;/&nbsp; FÚTBOL</div></section>` +
     checkinCard(app) +
     weekCard(app) +
-    `<div class="duo"><section class="card balance" aria-labelledby="balance-title"><span class="eyebrow">${icon("nutrition", 16)} ALIMENTACIÓN</span><h2 id="balance-title">Balance del día</h2>` +
-    `<div class="energy"><b>${Math.round(n.kcal || 0)}</b><span> / ${Math.round(n.targets?.kcal || 0)} kcal</span></div>` +
+    `<div class="duo"><section class="card fx-glass balance" aria-labelledby="balance-title" data-reveal><span class="meal" aria-hidden="true"></span><span class="eyebrow">${icon("nutrition", 16)} ALIMENTACIÓN</span><h2 id="balance-title">Balance del día</h2>` +
+    `<div class="summary"><div class="ringbox">${ringHTML("kcal", ratio(kcal, kcalTarget))}<span aria-hidden="true">${countHTML("kcal", kcal)}<small>kcal</small></span></div>` +
+    `<p class="energy"><span class="sr-only">${kcal} de ${kcalTarget} kilocalorías</span><span aria-hidden="true">de ${kcalTarget} kcal<br>${kcalTarget ? Math.round(ratio(kcal, kcalTarget) * 100) + " % del objetivo" : ""}</span></p></div>` +
     `<div class="macros">${macros}</div>${waterRow(n)}${goto("nutrition", "Registrar comida")}</section>` +
-    `<section class="card trainingcard" aria-labelledby="diary-title"><span class="eyebrow">${icon("progress", 16)} ENTRENAMIENTO</span><h2 id="diary-title">Diario de cargas</h2>` +
-    `<div class="energy"><b>${tr.sets}</b><span> ${tr.sets === 1 ? "serie registrada" : "series registradas"}</span></div>` +
+    `<section class="card fx-glass trainingcard" aria-labelledby="diary-title" data-reveal><span class="eyebrow">${icon("progress", 16)} ENTRENAMIENTO</span><h2 id="diary-title">Diario de cargas</h2>` +
+    `<div class="summary"><div class="ringbox">${ringHTML("week", ratio(wk.done, wk.planned))}<span aria-hidden="true">${countHTML("week-done", wk.done)}<small>de ${wk.planned}</small></span></div>` +
+    `<p class="energy"><span class="sr-only">${plural(wk.done, "sesión", "sesiones")} de ${wk.planned} previstas esta semana. ${plural(tr.sets, "serie registrada", "series registradas")} este día.</span>` +
+    `<span aria-hidden="true">sesiones esta semana<br>${countHTML("sets", tr.sets, { tag: "b" })} ${tr.sets === 1 ? "serie" : "series"} este día</span></p></div>` +
     `<p class="muted">${tr.sets ? "Consulta tus repeticiones y cargas para seguir tu evolución en el gimnasio." : "Aún no hay series en este día. Cuando registres tu sesión, aquí verás el resumen."}</p>${goto("progress", "Ver progreso")}</section></div>` +
     reminderCard(app)
   );
@@ -156,8 +178,9 @@ export function bindDashboard(root, app) {
       const result = saveCheckin(app.state, app.date, raw, app.today);
       if (!result.ok) return showErrors(form, result.errors);
       if (!app.save()) return;
-      app.notice("Check-in guardado.");
       app.render({ focus: "#advice" });
+      app.notice("Check-in guardado.", { kind: "success" });
+      confirmButton(root.querySelector('#checkin [type="submit"]'), "Guardado");
     });
   }
   root.addEventListener("click", (e) => {

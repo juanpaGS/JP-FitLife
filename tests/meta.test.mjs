@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activityRange, backupReminder, markExported, markSetup, setupSteps, showSetup, snoozeBackup } from "../meta.js";
+import {
+  UI_DEFAULTS,
+  activityRange,
+  backupReminder,
+  markExported,
+  markSetup,
+  markTourDone,
+  setUiPref,
+  setupSteps,
+  shouldShowTour,
+  showSetup,
+  snoozeBackup,
+  uiAttributes,
+  uiPrefs,
+} from "../meta.js";
 import { checkState, defaults } from "../state.js";
 
 const base = () => ({ ...defaults() });
@@ -70,4 +84,31 @@ test("primeros pasos: perfil, semana y cuestionario", () => {
   markSetup(u, "week");
   assert.deepEqual(setupSteps(u).steps.map((x) => x.done), [true, true, false]);
   assert.deepEqual(checkState(u), { ok: true });
+});
+
+test("recorrido guiado: se muestra una vez y se puede repetir", () => {
+  const s = base();
+  assert.equal(shouldShowTour(s), true);
+  markTourDone(s);
+  assert.equal(shouldShowTour(s), false);
+  assert.equal(checkState(s).ok, true);
+  markTourDone(s, false);
+  assert.equal(shouldShowTour(s), true);
+});
+
+test("ajustes de lectura: valores por defecto, cambios válidos y atributos de <html>", () => {
+  const s = base();
+  assert.deepEqual(uiPrefs(s), UI_DEFAULTS);
+  assert.deepEqual(uiAttributes(uiPrefs(s)), { "data-text": null, "data-contrast": null, "data-motion": null });
+  assert.equal(setUiPref(s, "text", "xlarge"), true);
+  assert.equal(setUiPref(s, "contrast", true), true);
+  assert.equal(setUiPref(s, "motion", "reduced"), true);
+  assert.deepEqual(uiAttributes(uiPrefs(s)), { "data-text": "xlarge", "data-contrast": "high", "data-motion": "reduced" });
+  // Valores no válidos no cambian nada.
+  assert.equal(setUiPref(s, "text", "gigante"), false);
+  assert.equal(setUiPref(s, "contrast", "sí"), false);
+  assert.equal(setUiPref(s, "color", "rojo"), false);
+  assert.equal(uiPrefs(s).text, "xlarge");
+  // Datos guardados con valores raros se leen con los valores por defecto.
+  assert.deepEqual(uiPrefs({ ...base(), meta: { ui: { text: "enorme" } } }).text, "normal");
 });

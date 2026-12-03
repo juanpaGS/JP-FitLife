@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="FitLife">
+  <defs>
+    <linearGradient id="bg" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#6F1BC5"/>
+      <stop offset="0.55" stop-color="#4A0A7A"/>
+      <stop offset="1" stop-color="#24003D"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F2E2A6"/>
+      <stop offset="0.55" stop-color="#D2B55B"/>
+      <stop offset="1" stop-color="#A88A32"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF4D6" stop-opacity="0.95"/>
+      <stop offset="0.45" stop-color="#D2B55B" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#E07CFF" stop-opacity="0.55"/>
+    </linearGradient>
+    <radialGradient id="hl" cx="0.3" cy="0" r="0.9">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.38"/>
+      <stop offset="0.6" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="clip"><rect width="512" height="512" rx="118"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="118" fill="url(#bg)"/>
+  <g clip-path="url(#clip)">
+    <ellipse cx="170" cy="-40" rx="380" ry="250" fill="url(#hl)"/>
+    <circle cx="430" cy="470" r="150" fill="#8F4FE6" opacity="0.22"/>
+  </g>
+  <rect x="5" y="5" width="502" height="502" rx="113" fill="none" stroke="url(#rim)" stroke-width="6"/>
+  <g fill="none" stroke="#FFF4D6" stroke-width="64" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M178 372V154H302"/>
+    <path d="M178 262H288"/>
+  </g>
+  <circle cx="372" cy="154" r="40" fill="url(#gold)"/>
+  <path d="M352 140q14-14 34-8" fill="none" stroke="#FFF4D6" stroke-opacity="0.7" stroke-width="7" stroke-linecap="round"/>
+</svg>

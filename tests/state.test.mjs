@@ -16,6 +16,8 @@ import {
   parseText,
   readBackup,
   scanSafety,
+  validMeta,
+  validUi,
 } from "../state.js";
 
 const memory = (initial = {}, { failOn = [], failRead = false } = {}) => {
@@ -262,4 +264,48 @@ test("reemplazar y borrar todo", () => {
   assert.equal(storage.getItem(BACKUP_KEY), null);
   assert.deepEqual(store.state, defaults());
   assert.equal(store.status, "empty");
+});
+
+test("ajustes de lectura (meta.ui) y recorrido (meta.tourDone): validación profunda", () => {
+  assert.equal(validUi({ text: "large", contrast: true, motion: "reduced" }), true);
+  assert.equal(validUi({}), true);
+  for (const bad of [null, [], { text: "enorme" }, { contrast: "sí" }, { motion: "rápido" }, { text: "large", otra: 1 }])
+    assert.equal(validUi(bad), false, JSON.stringify(bad));
+  assert.equal(validMeta({ tourDone: true, ui: { text: "xlarge" } }), true);
+  assert.equal(validMeta({ tourDone: "sí" }), false);
+  assert.equal(validMeta({ ui: { text: 3 } }), false);
+  // Se conservan al normalizar y sobreviven a guardar y cargar.
+  const storage = memory();
+  const store = createStore(storage);
+  store.state.meta = { ...(store.state.meta || {}), tourDone: true, ui: { text: "large", contrast: true, motion: "system" } };
+  store.save();
+  const again = createStore(storage);
+  assert.equal(again.status, "ok");
+  assert.equal(again.state.meta.tourDone, true);
+  assert.deepEqual(again.state.meta.ui, { text: "large", contrast: true, motion: "system" });
+  // Datos antiguos sin estos campos siguen cargando.
+  assert.equal(createStore(memory({ [STORAGE_KEY]: json(valid()) })).status, "ok");
+});
+
+test("un guardado que falla sin lanzar se detecta al releer", () => {
+  const storage = memory();
+  storage.setItem = () => {}; // el navegador «acepta» pero no guarda
+  const store = createStore(storage);
+  assert.throws(() => store.save(), (e) => e.code === "storage");
+});
+
+test("validadores diferidos: al llegar el módulo se descarta la sección inválida con copia", () => {
+  const raw = json(valid({ body: { weights: { "2026-12-01": 71 } }, training: { logs: { x: 1 } } }));
+  const storage = memory({ [STORAGE_KEY]: raw });
+  const later = {};
+  const store = createStore(storage, { training: () => true, nutrition: () => true, ...later });
+  assert.equal(store.status, "ok");
+  assert.deepEqual(store.adoptValidators({ nutrition: () => true }), []);
+  const dropped = store.adoptValidators({ training: () => false });
+  assert.deepEqual(dropped, ["training"]);
+  assert.equal(store.status, "recovered");
+  assert.equal(store.state.training, undefined);
+  assert.deepEqual(store.state.body, { weights: { "2026-12-01": 71 } });
+  assert.equal(storage.getItem(BACKUP_KEY), raw);
+  assert.ok(store.bad.includes("training"));
 });

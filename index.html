@@ -6,8 +6,12 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#12251e" />
-    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#24003d" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="FitLife" />
     <meta
       name="description"
       content="FitLife: planificador de gimnasio y alimentación para futbolistas."
@@ -16,10 +20,42 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <link rel="icon" href="./icons/favicon-32.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
+    <script>
+      /* Ajustes de lectura antes del primer pintado (sin parpadeo). */
+      (function () {
+        try {
+          var u = (JSON.parse(localStorage.getItem("fitlife.personal.v1")) || {}).meta;
+          u = u && u.ui;
+          if (!u) return;
+          var h = document.documentElement;
+          if (u.text === "large" || u.text === "xlarge") h.dataset.text = u.text;
+          if (u.contrast === true) h.dataset.contrast = "high";
+          if (u.motion === "reduced") h.dataset.motion = "reduced";
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="modulepreload" href="./app.js" />
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./nutrition.css" />
+    <link rel="stylesheet" href="./theme.css" />
   </head>
   <body>
+    <div class="fluid-bg" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div id="splash" role="status" aria-label="Cargando FitLife">
+      <svg class="splash-mark" viewBox="0 0 512 512" aria-hidden="true">
+        <defs>
+          <linearGradient id="sp-bg" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#6F1BC5"/><stop offset=".55" stop-color="#4A0A7A"/><stop offset="1" stop-color="#24003D"/></linearGradient>
+          <linearGradient id="sp-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F2E2A6"/><stop offset=".55" stop-color="#D2B55B"/><stop offset="1" stop-color="#A88A32"/></linearGradient>
+          <linearGradient id="sp-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF4D6" stop-opacity=".95"/><stop offset=".45" stop-color="#D2B55B" stop-opacity=".15"/><stop offset="1" stop-color="#E07CFF" stop-opacity=".55"/></linearGradient>
+        </defs>
+        <rect width="512" height="512" rx="118" fill="url(#sp-bg)"/>
+        <rect x="5" y="5" width="502" height="502" rx="113" fill="none" stroke="url(#sp-rim)" stroke-width="6"/>
+        <g fill="none" stroke="#FFF4D6" stroke-width="64" stroke-linecap="round" stroke-linejoin="round"><path d="M178 372V154H302"/><path d="M178 262H288"/></g>
+        <circle cx="372" cy="154" r="40" fill="url(#sp-gold)"/>
+      </svg>
+      <span class="splash-word fx-wordmark">FitLife</span>
+      <div class="splash-bar fx-bar" style="--pct:0.7"><i></i></div>
+    </div>
     <a class="skip" href="#content">Saltar al contenido</a>
     <nav id="sidebar" aria-label="Principal"></nav>
     <div id="shell">

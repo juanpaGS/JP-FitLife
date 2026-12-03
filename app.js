@@ -1,20 +1,36 @@
 /* app.js — orquesta el estado, la navegación y las pantallas.
  * La lógica está en módulos pequeños y probados (state, planner, body,
  * checkin, meta, charts, insights, forms, update, reminder); las pantallas
- * (panel, progress, profile) solo generan HTML y enlazan eventos. */
-import { dateKey, asDate, shift, monday, sessions, actualDay } from "./planner.js";
-import { icon } from "./icons.js";
-import * as gym from "./training.js";
-import * as food from "./nutrition.js";
-import { createStore, normalizeState } from "./state.js";
+ * (panel, progress, profile) solo generan HTML y enlazan eventos.
+ *
+ * Entrenamiento y Alimentación son los módulos más pesados (~400 KB): se cargan
+ * con import() solo cuando una pantalla los necesita (con esqueleto mientras
+ * tanto) y se precargan en segundo plano tras el primer pintado. */
+import { dateKey, sessions, actualDay, shift, monday } from "./planner.js";
+import { icon, logo } from "./icons.js";
+import { createStore, isDateKey, normalizeState } from "./state.js";
 import { esc, longDate } from "./format.js";
-import { tabs, heading, safe } from "./ui.js";
-import { notice, showBanner, hideBanner } from "./shell.js";
+import {
+  tabs,
+  shortTabs,
+  TAB_ORDER,
+  heading,
+  safe,
+  tabDirection,
+  dateDirection,
+  animateValues,
+  resetValues,
+  placeDayBlob,
+  skeletonHTML,
+} from "./ui.js";
+import { notice, showBanner, hideBanner, progressStart, progressDone } from "./shell.js";
 import { dashboardHTML, bindDashboard } from "./panel.js";
 import { progressHTML, bindProgress, fillCharts } from "./progress.js";
 import { profileHTML, bindProfile } from "./profile.js";
-import { markExported, markSetup } from "./meta.js";
+import { markExported, markSetup, shouldShowTour, uiAttributes, uiPrefs } from "./meta.js";
 import { watchForUpdates, createUpdateChecker } from "./update.js";
+import { initMotion, hideSplash, reveal, viewTransition, reducedMotion } from "./motion.js";
+import { startTour } from "./tour.js";
 
 /* ------------------------------ estado ---------------------------------- */
 function getStorage() {
@@ -33,18 +49,69 @@ const storage = getStorage() || {
   },
   removeItem() {},
 };
-// Cada módulo valida la forma interna de su espacio; si aún no exporta el
-// validador, state.js usa una comprobación estructural de reserva.
-const validators = { training: gym.isValidTrainingState, nutrition: food.isValidNutritionState };
+// Los validadores de entrenamiento y alimentación viven en sus módulos, que se
+// cargan después: hasta entonces esas secciones se conservan tal cual y se
+// revalidan (store.adoptValidators) en cuanto llega cada módulo.
+const DEFER = () => true;
+const validators = { training: DEFER, nutrition: DEFER };
 const store = createStore(storage, validators);
 
-const main = document.querySelector("main");
+/* ---------------------- módulos pesados (carga diferida) ---------------------- */
+const loaded = { gym: null, food: null };
+const loading = {};
+const NEEDS = { dashboard: ["gym", "food"], progress: ["gym", "food"], training: ["gym"], nutrition: ["gym", "food"], profile: [] };
+function adopt() {
+  const dropped = store.adoptValidators({
+    ...(loaded.gym ? { training: loaded.gym.isValidTrainingState } : {}),
+    ...(loaded.food ? { nutrition: loaded.food.isValidNutritionState } : {}),
+  });
+  if (dropped.length) announceLoad();
+}
+function load(name) {
+  loading[name] ||= (name === "gym" ? import("./training.js") : import("./nutrition.js")).then(
+    (mod) => {
+      loaded[name] = mod;
+      adopt();
+      return mod;
+    },
+    (error) => {
+      delete loading[name]; // se reintentará en la próxima navegación
+      throw error;
+    },
+  );
+  return loading[name];
+}
+const ready = (list) => list.every((n) => loaded[n]);
+const ensure = (list) => Promise.all(list.map(load));
+
+/* ------------------------------ fecha ---------------------------------- */
 const today = () => dateKey(new Date());
-let date = today();
+const DATE_KEY = "fitlife.fecha";
+// La fecha elegida sobrevive a una recarga de la pestaña, pero solo el mismo día.
+function restoreDate() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(DATE_KEY) || "null");
+    if (saved && saved.on === today() && isDateKey(saved.date)) return saved.date;
+  } catch {
+    /* sin sessionStorage */
+  }
+  return today();
+}
+function rememberDate() {
+  try {
+    sessionStorage.setItem(DATE_KEY, JSON.stringify({ date, on: today() }));
+  } catch {
+    /* sin sessionStorage */
+  }
+}
+
+const main = document.querySelector("main");
+let date = restoreDate();
 const pageFromHash = () => (Object.hasOwn(tabs, location.hash.slice(1)) ? location.hash.slice(1) : "dashboard");
 let page = pageFromHash();
 let mounted;
 let renderControl = new AbortController();
+let renderToken = 0;
 
 function save() {
   try {
@@ -54,6 +121,7 @@ function save() {
       error.code === "blocked"
         ? "No se guardan cambios nuevos hasta que descargues la copia de los datos dañados (Mi perfil)."
         : "No se pudo guardar. Exporta una copia desde Mi perfil.",
+      { kind: "warn" },
     );
     throw error;
   }
@@ -68,7 +136,7 @@ const trySave = () => {
 };
 
 /* El registro de entrenamiento con series fija el tipo de sesión del día. */
-const loggedSets = (d, day) => safe(() => gym.trainingSummary({ date: d, day, state: store.state }).sets, 0);
+const loggedSets = (d, day) => (loaded.gym ? safe(() => loaded.gym.trainingSummary({ date: d, day, state: store.state }).sets, 0) : 0);
 const dayFor = (d) => actualDay(store.state, d, loggedSets);
 const ctx = (d = date) => ({
   date: d,
@@ -89,6 +157,15 @@ function download(filename, mime, contents) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+/** Aplica las preferencias de lectura a <html> (también lo hace el script de index.html antes de pintar). */
+function applyUi(prefs = uiPrefs(store.state)) {
+  const root = document.documentElement;
+  for (const [attr, value] of Object.entries(uiAttributes(prefs))) {
+    if (value) root.setAttribute(attr, value);
+    else root.removeAttribute(attr);
+  }
+}
+
 /** Interfaz que reciben las pantallas. */
 const app = {
   get state() {
@@ -103,22 +180,32 @@ const app = {
   get signal() {
     return renderControl.signal;
   },
+  get page() {
+    return page;
+  },
   store,
   validators,
-  modules: { gym, food },
+  /** Módulos de entrenamiento y alimentación (objetos vacíos mientras no han cargado). */
+  get modules() {
+    return { gym: loaded.gym || {}, food: loaded.food || {} };
+  },
+  /** Carga ambos módulos y sus validadores (p. ej. antes de importar una copia). */
+  ensureModules: () => ensure(["gym", "food"]),
   ctx,
   dayFor,
   save: trySave,
   render,
   notice,
   download,
+  applyUi,
+  startTour: () => startTour(app),
   exportCopy({ silent = false } = {}) {
     markExported(store.state);
     trySave();
     download("fitlife-" + today() + ".json", "application/json", JSON.stringify(normalizeState(store.state), null, 2));
     if (!silent) {
       render();
-      notice("Copia exportada. Guárdala en un lugar privado.");
+      notice("Copia exportada. Guárdala en un lugar privado.", { kind: "success" });
     }
     return true;
   },
@@ -128,48 +215,55 @@ const app = {
       store.replace(next);
     } catch (error) {
       store.state = previous;
-      notice(error.code === "blocked" ? "Descarga primero la copia de los datos dañados (Mi perfil)." : "No se pudo guardar la copia importada.");
+      notice(error.code === "blocked" ? "Descarga primero la copia de los datos dañados (Mi perfil)." : "No se pudo guardar la copia importada.", {
+        kind: "warn",
+      });
       return false;
     }
     date = today();
+    rememberDate();
     hideBanner("data");
+    applyUi();
     return true;
   },
   wipeAll() {
     store.wipe();
     hideBanner("data");
     date = today();
+    rememberDate();
     page = "dashboard";
     history.replaceState(null, "", "#dashboard");
-    render({ focus: "#page-title" });
-    notice("Se han borrado todos tus datos de este dispositivo.");
+    applyUi();
+    render({ focus: "#page-title", enter: true });
+    notice("Se han borrado todos tus datos de este dispositivo.", { kind: "success" });
   },
 };
 
-/* ------------------------------ interfaz -------------------------------- */
-const navLink = (id) =>
-  `<a class="nav" href="#${id}" data-page="${id}"${page === id ? ' aria-current="page"' : ""}>${icon(id)}<span>${tabs[id]}</span></a>`;
-
-function chrome() {
-  const p = store.state.profile;
-  document.querySelector("#sidebar").innerHTML =
-    '<div class="brand"><img src="./icons/icon-192.png" alt=""><b>FitLife</b></div>' +
+/* ------------------------------ cabecera y barra -------------------------------- */
+let shellBuilt = false;
+function buildShell() {
+  const items = TAB_ORDER.map(
+    (id) =>
+      `<li><a class="nav" href="#${id}" data-page="${id}">${icon(id, 22)}<span class="nav-label"><span class="nav-full">${tabs[id]}</span>` +
+      `<span class="nav-short" aria-hidden="true">${shortTabs[id]}</span></span></a></li>`,
+  ).join("");
+  const sidebar = document.querySelector("#sidebar");
+  sidebar.classList.add("fx-glass-strong");
+  sidebar.innerHTML =
+    `<a class="brand" href="#dashboard" data-page="dashboard" aria-label="FitLife, ir a Mi panel">${logo(40)}<b class="fx-wordmark" aria-hidden="true">FitLife</b></a>` +
     '<div class="navlabel" aria-hidden="true">ESPACIO PERSONAL</div>' +
-    Object.keys(tabs).slice(0, 4).map(navLink).join("") +
-    `<div class="navfoot">${navLink("profile")}</div>`;
-  const initials = esc((p.name || "FL").slice(0, 2).toUpperCase());
-  document.querySelector("#top").innerHTML =
-    `<span class="crumb">FitLife <i aria-hidden="true">/</i> <b>${tabs[page]}</b></span><div class="topactions">` +
-    `<label class="datecontrol" for="selected-date"><span class="sr-only">Fecha seleccionada: </span>${icon("calendar", 16)} ` +
-    `<span>${asDate(date).toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" })}</span>` +
-    `<input type="date" value="${date}" id="selected-date"></label>` +
-    `<a class="avatar" href="#profile" data-page="profile"${page === "profile" ? ' aria-current="page"' : ""}><span aria-hidden="true">${initials}</span><span class="sr-only">Mi perfil</span></a></div>`;
-  const input = document.querySelector("#selected-date");
+    `<div class="navwrap"><span class="nav-blob" aria-hidden="true"></span><ul class="navlist">${items}</ul></div>`;
+  const top = document.querySelector("#top");
+  top.classList.add("fx-glass-strong");
+  top.innerHTML =
+    `<a class="top-brand" href="#dashboard" data-page="dashboard" aria-label="FitLife, ir a Mi panel">${logo(34)}</a>` +
+    `<p class="top-title" aria-hidden="true"></p><div class="topactions">` +
+    `<label class="datecontrol" for="selected-date"><span class="sr-only">Fecha seleccionada: </span>${icon("calendar", 18)} ` +
+    `<span class="datetext"></span><input type="date" id="selected-date"></label>` +
+    `<a class="avatar" href="#profile" data-page="profile"><span aria-hidden="true" class="initials"></span><span class="sr-only">Mi perfil</span></a></div>`;
+  const input = top.querySelector("#selected-date");
   input.addEventListener("change", (e) => {
-    if (e.target.value) {
-      date = e.target.value;
-      render({ focus: "#selected-date" });
-    }
+    if (e.target.value && isDateKey(e.target.value)) changeDate(e.target.value, { focus: "#selected-date" });
   });
   input.addEventListener("click", () => {
     try {
@@ -178,10 +272,97 @@ function chrome() {
       /* el navegador no permite abrir el selector desde aquí */
     }
   });
+  addEventListener("resize", () => placeNavBlob(false));
+  shellBuilt = true;
+}
+
+let blobAt = null; // posición anterior del indicador líquido
+function placeNavBlob(animate = true) {
+  const list = document.querySelector("#sidebar .navwrap");
+  const blob = list?.querySelector(".nav-blob");
+  const link = list?.querySelector('.nav[aria-current="page"]');
+  if (!blob) return;
+  if (!link) {
+    blob.style.opacity = "0";
+    return;
+  }
+  blob.style.opacity = "";
+  const next = { x: link.offsetLeft, y: link.offsetTop, w: link.offsetWidth, h: link.offsetHeight };
+  blob.style.setProperty("--x", next.x + "px");
+  blob.style.setProperty("--y", next.y + "px");
+  blob.style.setProperty("--w", next.w + "px");
+  blob.style.setProperty("--h", next.h + "px");
+  const prev = blobAt;
+  blobAt = next;
+  if (!animate || !prev || reducedMotion() || typeof blob.animate !== "function") return;
+  if (prev.x === next.x && prev.y === next.y) return;
+  // gota que se estira hacia la pestaña nueva y se recoge con un muelle
+  const horizontal = prev.y === next.y;
+  const mid = horizontal
+    ? `translate(${(prev.x + next.x) / 2}px, ${next.y}px) scaleX(${1 + Math.min(Math.abs(next.x - prev.x) / next.w, 2) * 0.35}) scaleY(.86)`
+    : `translate(${next.x}px, ${(prev.y + next.y) / 2}px) scaleY(${1 + Math.min(Math.abs(next.y - prev.y) / next.h, 3) * 0.25}) scaleX(.94)`;
+  blob.animate(
+    [{ transform: `translate(${prev.x}px, ${prev.y}px)` }, { transform: mid, offset: 0.4 }, { transform: `translate(${next.x}px, ${next.y}px)` }],
+    { duration: 560, easing: "cubic-bezier(.34,1.45,.64,1)" },
+  );
+}
+
+function chrome() {
+  if (!shellBuilt) buildShell();
+  const p = store.state.profile;
+  document.querySelectorAll("#sidebar .nav, #top .avatar").forEach((a) => {
+    if (a.dataset.page === page) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  });
+  const top = document.querySelector("#top");
+  top.querySelector(".top-title").textContent = tabs[page];
+  // «3 dic»; el año solo aparece si no es el actual (deja sitio al título compacto)
+  const shown = new Date(date + "T12:00:00");
+  top.querySelector(".datetext").textContent = shown.toLocaleDateString("es-ES", {
+    day: "numeric",
+    month: "short",
+    ...(shown.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
+  });
+  const input = top.querySelector("#selected-date");
+  if (input.value !== date) input.value = date;
+  top.querySelector(".initials").textContent = (p.name || "FL").trim().slice(0, 2).toUpperCase() || "FL";
+  placeNavBlob(true);
+}
+
+/* Título grande que se contrae en la cabecera al desplazar (estilo iOS). */
+let titleObserver;
+function watchTitle() {
+  const root = document.documentElement;
+  titleObserver?.disconnect();
+  const title = document.querySelector("#page-title");
+  if (!title || typeof IntersectionObserver !== "function") return;
+  titleObserver = new IntersectionObserver(
+    ([entry]) => {
+      if (!entry.isIntersecting && entry.boundingClientRect.top < 80) root.dataset.titleOff = "";
+      else delete root.dataset.titleOff;
+    },
+    { rootMargin: "-64px 0px 0px 0px" },
+  );
+  titleObserver.observe(title);
+}
+
+/* ------------------------------ pintado -------------------------------- */
+/** Recuerda el control con el foco para devolverlo tras repintar (por id o data-focus). */
+function focusKey() {
+  const el = document.activeElement;
+  if (!el || !main.contains(el) || el === main) return null;
+  if (el.id) return "#" + CSS.escape(el.id);
+  if (el.dataset?.focus) return `[data-focus="${CSS.escape(el.dataset.focus)}"]`;
+  if (el.dataset?.action) return `[data-action="${CSS.escape(el.dataset.action)}"]`;
+  if (el.dataset?.date) return `.day[data-date="${el.dataset.date}"]`;
+  return null;
 }
 
 function render(options = {}) {
-  const focus = options && typeof options === "object" ? options.focus : undefined;
+  const opts = options && typeof options === "object" && !(options instanceof Event) ? options : {};
+  const token = ++renderToken;
+  const restore = opts.focus || focusKey();
+  const prevDay = opts.fromDay ?? -1;
   renderControl.abort();
   renderControl = new AbortController();
   mounted?.destroy?.();
@@ -190,32 +371,96 @@ function render(options = {}) {
   chrome();
   document.title = `${tabs[page]} · FitLife`;
   main.className = "page-" + page;
+  const need = NEEDS[page] || [];
+  if (!ready(need)) {
+    // Esqueleto mientras llega el módulo pesado; después se pinta de verdad.
+    main.innerHTML = skeletonHTML(tabs[page]);
+    main.setAttribute("aria-busy", "true");
+    progressStart();
+    ensure(need).then(
+      () => token === renderToken && render({ ...opts, focus: opts.focus || restore }),
+      () => {
+        if (token !== renderToken) return;
+        main.removeAttribute("aria-busy");
+        progressDone();
+        main.innerHTML =
+          heading(tabs[page], "No se pudo cargar esta sección.") +
+          `<section class="card fx-glass"><p>Comprueba la conexión y vuelve a intentarlo.</p><button type="button" class="btn fx-btn fx-btn-gold" data-action="retry">Reintentar</button></section>`;
+        main.querySelector('[data-action="retry"]').addEventListener("click", () => render({ enter: true }));
+      },
+    );
+    return;
+  }
+  main.removeAttribute("aria-busy");
+  if (opts.enter) resetValues();
   if (page === "dashboard") {
     main.innerHTML = dashboardHTML(app);
     bindDashboard(main, app);
   } else if (page === "progress") {
     main.innerHTML = progressHTML(app);
-    bindProgress(main, app);
+    bindProgress(main, app, { enter: Boolean(opts.enter) });
   } else if (page === "profile") {
     main.innerHTML = profileHTML(app);
     bindProfile(main, app);
   } else {
     main.innerHTML =
       heading(tabs[page], longDate(date) + " · " + sessions[dayFor(date)][0]) + '<div id="module"></div>';
-    mounted = (page === "training" ? gym : food).mount(document.querySelector("#module"), ctx());
+    const mod = page === "training" ? loaded.gym : loaded.food;
+    try {
+      mounted = mod.mount(document.querySelector("#module"), ctx());
+    } catch {
+      document.querySelector("#module").innerHTML =
+        `<section class="card"><p>Esta sección no se pudo mostrar. Tus datos siguen guardados.</p></section>`;
+    }
   }
-  if (focus) document.querySelector(focus)?.focus({ preventScroll: false });
+  // Revelado escalonado solo al entrar en una pantalla, nunca al repintar por un cambio.
+  if (opts.enter) reveal(main);
+  else main.querySelectorAll("[data-reveal]").forEach((el) => el.classList.add("in"));
+  animateValues(main);
+  placeDayBlob(main, prevDay, !opts.enter);
+  watchTitle();
+  progressDone();
+  if (restore) {
+    const target = main.querySelector(restore) || document.querySelector(restore);
+    target?.focus({ preventScroll: !opts.focus });
+  }
 }
 
+/* ------------------------------ navegación ------------------------------ */
 function move(id, { push = true } = {}) {
   if (!Object.hasOwn(tabs, id)) return;
   const changed = id !== page;
-  page = id;
+  const dir = tabDirection(page, id);
   if (push && changed) history.pushState(null, "", "#" + id);
-  render();
-  window.scrollTo(0, 0);
-  // El foco pasa al título de la página: se anuncia y el siguiente Tab entra en el contenido.
-  (document.querySelector("#page-title") || main).focus({ preventScroll: true });
+  progressStart();
+  viewTransition(() => {
+    page = id;
+    render({ enter: changed });
+    window.scrollTo(0, 0);
+    // El foco pasa al título de la página: se anuncia y el siguiente Tab entra en el contenido.
+    (document.querySelector("#page-title") || main).focus({ preventScroll: true });
+  }, dir);
+  const link = document.querySelector(`#sidebar .nav[data-page="${id}"]`);
+  if (changed && link && !reducedMotion()) {
+    link.classList.remove("bump");
+    void link.offsetWidth;
+    link.classList.add("bump");
+  }
+}
+
+function changeDate(next, { focus, scope } = {}) {
+  if (!isDateKey(next) || next === date) return;
+  const dir = dateDirection(date, next);
+  const fromDay = [...main.querySelectorAll(".days .day")].findIndex((d) => d.classList.contains("selected"));
+  const root = document.documentElement;
+  if (scope) root.dataset.vtScope = scope;
+  const t = viewTransition(() => {
+    date = next;
+    rememberDate();
+    render({ focus, fromDay: scope === "day" ? fromDay : -1 });
+  }, dir);
+  if (t) t.finished.finally(() => delete root.dataset.vtScope).catch(() => {});
+  else delete root.dataset.vtScope;
 }
 
 document.addEventListener("click", (e) => {
@@ -229,13 +474,12 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   if (b.dataset.history) {
     date = b.dataset.d;
+    rememberDate();
     move(b.dataset.history);
   } else if (b.matches(".day[data-date]")) {
-    date = b.dataset.date;
-    render({ focus: `.day[data-date="${date}"]` });
+    changeDate(b.dataset.date, { focus: `.day[data-date="${b.dataset.date}"]`, scope: "day" });
   } else if (b.matches(".weekactions [data-shift]")) {
-    date = shift(date, Number(b.dataset.shift));
-    render({ focus: `.weekactions [data-shift="${b.dataset.shift}"]` });
+    changeDate(shift(date, Number(b.dataset.shift)), { focus: `.weekactions [data-shift="${b.dataset.shift}"]` });
   }
 });
 document.addEventListener("change", (e) => {
@@ -244,18 +488,41 @@ document.addEventListener("change", (e) => {
   markSetup(store.state, "week");
   if (!trySave()) return;
   render({ focus: "#fixture" });
-  notice("Semana adaptada al partido.");
+  notice("Semana adaptada al partido.", { kind: "success" });
 });
-window.addEventListener("popstate", () => {
-  page = pageFromHash();
-  render();
-  (document.querySelector("#page-title") || main).focus({ preventScroll: true });
-});
+// Atrás/adelante del navegador y cambios manuales del hash.
+const onHistory = () => {
+  const next = pageFromHash();
+  if (next !== page) move(next, { push: false });
+};
+window.addEventListener("popstate", onHistory);
+window.addEventListener("hashchange", onHistory);
+
 let resizeTimer;
 window.addEventListener("resize", () => {
   clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => page === "progress" && fillCharts(main), 150);
+  resizeTimer = setTimeout(() => {
+    if (page === "progress") fillCharts(main);
+    placeDayBlob(main, -1, false);
+  }, 150);
 });
+
+/* Parallax suave del héroe (solo transform, oyente pasivo). */
+let parallaxFrame = 0;
+addEventListener(
+  "scroll",
+  () => {
+    if (parallaxFrame || reducedMotion()) return;
+    parallaxFrame = requestAnimationFrame(() => {
+      parallaxFrame = 0;
+      const media = main.querySelector(".hero-media");
+      if (!media) return;
+      const y = Math.min(window.scrollY, 400);
+      media.style.setProperty("--py", (y * 0.12).toFixed(1) + "px");
+    });
+  },
+  { passive: true },
+);
 
 /* --------------------- avisos de datos al arrancar ----------------------- */
 function announceLoad() {
@@ -269,7 +536,7 @@ function announceLoad() {
       app.download("fitlife-datos-danados.json", "application/json", text);
       if (store.blocked) {
         store.release();
-        notice("Copia descargada. Ya se pueden guardar cambios.");
+        notice("Copia descargada. Ya se pueden guardar cambios.", { kind: "success" });
       }
     },
   };
@@ -320,9 +587,21 @@ function registerWorker() {
       const check = createUpdateChecker(registration);
       document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && check());
     })
-    .catch(() => notice("El modo sin conexión todavía no está disponible."));
+    .catch(() => {
+      /* Sin service worker la app funciona igual; solo falta el modo sin conexión. No se molesta con un aviso. */
+    });
 }
 
+applyUi();
 announceLoad();
-render();
+initMotion();
+render({ enter: true });
+hideSplash();
+// Precarga en segundo plano de los módulos que aún no hacen falta.
+const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1200));
+// (después de retirar la pantalla de carga, para no competir con el primer pintado)
+setTimeout(() => idle(() => ensure(["gym", "food"]).catch(() => {})), 2000);
+// Recorrido guiado de primer uso (solo al entrar por Mi panel, tras la pantalla de carga).
+if (shouldShowTour(store.state) && page === "dashboard")
+  setTimeout(() => page === "dashboard" && !document.querySelector("dialog[open]") && app.startTour(), reducedMotion() ? 300 : 1400);
 registerWorker();

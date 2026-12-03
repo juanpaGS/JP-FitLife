@@ -57,6 +57,9 @@
  *   isValidTrainingState(value)         comprueba la forma de state.training (para importar copias).
  *   Todas toleran datos corruptos sin lanzar excepciones.
  */
+import { reveal, countUp, ring, pop, celebrate, haptic, reducedMotion } from './motion.js';
+import { openDialog } from './dialog.js';
+
 var NS = 'training';
 var VERSION = 1;
 var DAY_KEYS = ['strength', 'core', 'football', 'match', 'activation', 'recovery', 'rest'];
@@ -130,16 +133,30 @@ var photoNote = {
 function photoSafe(text) {
   return String(text).replace(/[&<>"']/g, function (character) { return ESCAPES[character]; });
 }
-function exercisePhotos(name) {
+/**
+ * Demostración de dos fotos que se funden despacio. Las fotos no se piden hasta abrir el desplegable
+ * (data-src); si no hay foto del ejercicio, no se pinta nada y no hay peticiones fallidas.
+ * `playing` indica si arranca en bucle (no lo hace con «reducir movimiento»).
+ */
+function exercisePhotos(name, playing) {
   if (!Object.prototype.hasOwnProperty.call(photoByName, name)) return '';
-  var file = photoByName[name];
+  var file = photoSafe(photoByName[name]);
   var safeName = photoSafe(name);
+  var isPlaying = playing !== false;
   var images = '';
   for (var i = 0; i < 2; i += 1) {
-    images += '<img loading="lazy" decoding="async" width="400" height="267" src="./assets/exercises/' + file + '-' + i + '.jpg" alt="' + safeName + ', posición ' + (i + 1) + ' de 2">';
+    images += '<img class="tr-demo-img' + (i === 0 ? ' is-on' : '') + '" decoding="async" width="400" height="267" data-src="./assets/exercises/' + file + '-' + i + '.jpg" alt="' + safeName + ', posición ' + (i + 1) + ' de 2">';
   }
   var note = Object.prototype.hasOwnProperty.call(photoNote, name) ? ' (' + photoSafe(photoNote[name]) + ')' : '';
-  return '<figure class="exercise-photos">' + images + '<figcaption>' + safeName + note + ' · Free Exercise DB</figcaption></figure>';
+  var label = (isPlaying ? 'Pausar' : 'Reproducir') + ' la demostración de ' + safeName;
+  return '<figure class="tr-demo" data-demo data-playing="' + (isPlaying ? 'true' : 'false') + '" data-frame="0" data-name="' + safeName + '">' +
+    '<div class="tr-demo-frame fx-skeleton" data-demo-tap>' + images + '</div>' +
+    '<figcaption class="tr-demo-cap"><span class="tr-demo-pos" data-demo-pos>Posición 1 de 2</span><span>' + safeName + note + ' · fotos: Free Exercise DB</span></figcaption>' +
+    '<div class="tr-demo-ctl">' +
+      '<button type="button" class="fx-btn fx-btn-ghost tr-demo-btn" data-demo-toggle aria-label="' + label + '">' + (isPlaying ? 'Pausar' : 'Reproducir') + '</button>' +
+      '<button type="button" class="fx-btn fx-btn-ghost tr-demo-btn" data-demo-step aria-label="Ver la otra posición de ' + safeName + '">Cambiar posición</button>' +
+    '</div>' +
+  '</figure>';
 }
 
 var BASE_VARIANT = 'base';
@@ -151,7 +168,7 @@ var STAGE_DAYS = 14;
 var RETURN_SET_CAP = [0, 8, 12];
 // Una referencia más antigua no se ofrece para copiar: la carga de entonces puede no ser la actual.
 var STALE_DAYS = 28;
-var UNIT_LABEL = { reps: 'reps', pasos: 'pasos', seg: 's', min: 'min', m: 'm' };
+var UNIT_LABEL = { reps: 'rep.', pasos: 'pasos', seg: 's', min: 'min', m: 'm' };
 var UNIT_LONG = { reps: 'repeticiones', pasos: 'pasos', seg: 'segundos', min: 'minutos', m: 'metros' };
 var NOTES_MAX = 500;
 var MAX_SETS_PER_EXERCISE = 5000;
@@ -273,7 +290,12 @@ function formatVolume(value) {
 }
 
 function unitText(exercise) {
-  return UNIT_LABEL[exercise.unit] || 'reps';
+  return UNIT_LABEL[exercise.unit] || 'rep.';
+}
+
+/** Unidad para usar dentro de una frase: «repeticiones» completo; el resto, abreviado. */
+function unitInline(exercise) {
+  return !exercise.unit || exercise.unit === 'reps' ? 'repeticiones' : unitText(exercise);
 }
 
 function unitLongText(exercise) {
@@ -844,13 +866,14 @@ function exerciseStats(exercise, targetSets, sets, phaseKey) {
   };
 }
 
-function workText(exercise, stats) {
+/** Trabajo total. Con `labelled`, el volumen se nombra («Volumen 240 kg»): solo «240 kg» parecería un peso. */
+function workText(exercise, stats, labelled) {
   if (!stats.doneCount) return '';
   if (exercise.unit === 'seg') return formatNumber(stats.totalSeconds) + ' s';
   if (exercise.unit === 'min') return formatNumber(stats.totalMinutes) + ' min';
   if (exercise.unit === 'm') return formatNumber(stats.totalMeters) + ' m';
-  if (exercise.weighted && stats.volume > 0) return formatVolume(stats.volume);
-  return formatNumber(stats.totalReps) + ' ' + unitText(exercise);
+  if (exercise.weighted && stats.volume > 0) return (labelled ? 'Volumen ' : '') + formatVolume(stats.volume);
+  return formatNumber(stats.totalReps) + ' ' + unitInline(exercise);
 }
 
 function progressionMessage(exercise, stats, phaseKey, firstWithVariant) {
@@ -865,10 +888,10 @@ function progressionMessage(exercise, stats, phaseKey, firstWithVariant) {
     return (remaining === 1 ? 'Te queda 1 serie' : 'Te quedan ' + remaining + ' series') + ' de las ' + stats.target + ' previstas. Si el tiempo aprieta, prioriza la técnica.';
   }
   if (!stats.allWithin) {
-    return 'Mantén la carga y consolida el rango antes de subir: busca al menos ' + exercise.repMin + ' ' + unitText(exercise) + ' en todas las series.';
+    return 'Mantén la carga y consolida el rango antes de subir: busca al menos ' + exercise.repMin + ' ' + unitInline(exercise) + ' en todas las series.';
   }
   if (!stats.allAtTop) {
-    return 'Carga bien ajustada. Repite esta carga y busca el máximo del rango (' + exercise.repMax + ' ' + unitText(exercise) + ') con una técnica estable.';
+    return 'Carga bien ajustada. Repite esta carga y busca el máximo del rango (' + exercise.repMax + ' ' + unitInline(exercise) + ') con una técnica estable.';
   }
   if (phaseKey === 'return') {
     return 'Buen cierre de la vuelta: repite esta carga una sesión más antes de subir.';
@@ -895,12 +918,12 @@ function progressionMessage(exercise, stats, phaseKey, firstWithVariant) {
 function exerciseFeedbackHtml(exercise, stats, previous, phaseKey, context) {
   var info = context || {};
   var meta = stats.doneCount + '/' + stats.target + ' series';
-  var work = workText(exercise, stats);
+  var work = workText(exercise, stats, true);
   if (work) meta += ' · ' + work;
   var previousText = '';
   if (previous) {
     var previousStats = exerciseStats(exercise, stats.target, previous.sets, 'build');
-    var previousWork = workText(exercise, previousStats);
+    var previousWork = workText(exercise, previousStats, true);
     previousText = 'Antes: ' + formatShortDate(previous.date);
     var age = info.date ? daysBetween(previous.date, info.date) : 0;
     if (age > STALE_DAYS) previousText += ' (hace ' + age + ' días)';
@@ -922,7 +945,7 @@ function exerciseFeedbackHtml(exercise, stats, previous, phaseKey, context) {
   return '<span class="tr-fb-status ' + stats.tone + '">' + stats.label + '</span>' +
     '<span class="tr-fb-meta">' + meta + '</span>' +
     (top ? '<span class="tr-fb-meta">Mejor serie: ' + top + '</span>' : '') +
-    '<span class="tr-fb-meta">' + previousText + '</span>' +
+    '<span class="tr-fb-meta tr-fb-prev">' + previousText + '</span>' +
     '<p class="tr-fb-tip">' + tip + '</p>';
 }
 
@@ -1261,11 +1284,11 @@ function sparklineSvg(points, description) {
   var dots = '';
   for (i = 0; i < coords.length; i += 1) {
     line += (i ? ' ' : '') + coords[i].x + ',' + coords[i].y;
-    dots += '<circle cx="' + coords[i].x + '" cy="' + coords[i].y + '" r="' + (i === coords.length - 1 ? 5 : 3.5) + '"></circle>';
+    dots += '<circle style="--k:' + i + '" cx="' + coords[i].x + '" cy="' + coords[i].y + '" r="' + (i === coords.length - 1 ? 5 : 3.5) + '"></circle>';
   }
   return '<svg class="tr-chart" viewBox="0 0 ' + width + ' ' + height + '" role="img" aria-label="' + photoSafe(description) + '" focusable="false">' +
     '<line class="tr-chart-base" x1="' + padX + '" y1="' + (height - 4) + '" x2="' + (width - padX) + '" y2="' + (height - 4) + '"></line>' +
-    (coords.length > 1 ? '<polyline class="tr-chart-line" fill="none" points="' + line + '"></polyline>' : '') +
+    (coords.length > 1 ? '<polyline class="tr-chart-line" fill="none" pathLength="1" points="' + line + '"></polyline>' : '') +
     '<g class="tr-chart-dots">' + dots + '</g></svg>';
 }
 
@@ -1350,6 +1373,19 @@ function closeAdvice(rpe, notes) {
 
 function restRemainingSeconds(endAt, now) {
   return Math.max(0, Math.ceil((endAt - now) / 1000));
+}
+
+/** Fracción de descanso que queda (de 1 a 0), siempre dentro de ese rango. */
+function restFraction(endAt, totalSeconds, now) {
+  var total = Math.max(1, Number(totalSeconds) || 1) * 1000;
+  var left = Math.min(total, Math.max(0, endAt - now));
+  return left / total;
+}
+
+/** Descanso tras sumar o restar segundos: mueve el final y ajusta el total (mínimo 1 s). */
+function shiftRest(rest, deltaSeconds) {
+  var delta = Math.round(Number(deltaSeconds) || 0);
+  return { endAt: rest.endAt + delta * 1000, total: Math.max(1, rest.total + delta) };
 }
 
 function formatClock(totalSeconds) {
@@ -1697,12 +1733,12 @@ var BASE = {
   pallof: {
     name: 'Press Pallof',
     target: 'Core · anti-rotación',
-    why: 'Resistir la rotación entrena al tronco para transferir fuerza entre cadera y hombros sin perder la posición en duelos y cambios de dirección.',
-    cues: ['Pies firmes, cadera y hombros de frente.', 'Empuja la banda o la polea hacia delante y resiste el giro.', 'Respira; no aguantes el aire durante toda la serie.'],
+    why: 'Entrena al tronco para mantenerse firme mientras algo intenta girarlo: así se transmite la fuerza entre cadera y hombros sin perder la posición en duelos y cambios de dirección.',
+    cues: ['Pies firmes, cadera y hombros de frente.', 'Empuja la banda o la polea hacia delante y no dejes que el tronco gire.', 'Respira; no aguantes el aire durante toda la serie.'],
     subs: [
       sub('pallof-polea', 'Pallof en polea', 'más fácil de dosificar que con banda.'),
       sub('rotacion-banda', 'Rotación controlada con banda', 'si no tienes polea. Sin peso anotado.', { weighted: false }),
-      sub('plancha-lateral', 'Plancha lateral', 'otra forma de resistir el giro. Se anota en segundos.', { unit: 'seg', weighted: false, min: 25, max: 35 }),
+      sub('plancha-lateral', 'Plancha lateral', 'otra forma de evitar el giro del tronco. Se anota en segundos.', { unit: 'seg', weighted: false, min: 25, max: 35 }),
       sub('lenador', 'Leñador en polea', 'añade rotación cuando el Pallof ya es fácil; controla el giro.', { ref: 'lenador-polea' })
     ],
     basis: 'Práctica habitual de preparación física',
@@ -1725,7 +1761,7 @@ var BASE = {
   copenhagen: {
     name: 'Copenhagen',
     target: 'Aductores · cadera',
-    why: 'Fortalece los aductores de forma específica. Un programa basado en el Copenhagen se asoció a menos problemas de ingle en equipos masculinos semiprofesionales (Harøy, 2019). Es exigente: se introduce de forma progresiva.',
+    why: 'Fortalece los aductores de forma específica. Un programa basado en este ejercicio se asoció a menos problemas de ingle en equipos masculinos semiprofesionales (Harøy, 2019). Es exigente: se introduce de forma progresiva, empezando por la palanca corta.',
     cues: ['Cuerpo en línea y cadera elevada, con la pierna de arriba apoyada en el banco.', 'Empuja la pierna de arriba contra el banco para subir la cadera y no la dejes caer.', 'Si eres nuevo, empieza con la rodilla apoyada y la palanca corta.'],
     subs: [
       sub('copenhagen-corto', 'Copenhagen corto', 'rodilla apoyada, menos palanca.'),
@@ -1768,7 +1804,7 @@ var BASE = {
   farmer: {
     name: 'Paseo del granjero',
     target: 'Agarre · core · cadera',
-    why: 'Caminar con carga exige agarre y estabilidad del tronco, y con una sola mano añade resistencia lateral. Transfiere a los duelos y a mantener el tronco firme mientras te mueves.',
+    why: 'Caminar con carga exige agarre y un tronco estable, y con una sola mano añade trabajo lateral. Ayuda en los duelos y a mantener el tronco firme mientras te mueves.',
     cues: ['Hombros atrás, costillas abajo y pasos cortos.', 'No te inclines hacia la carga.', 'Si falla el agarre antes que el core, baja el peso o usa muñequeras.'],
     subs: [
       sub('maleta', 'Maleta a una mano', 'misma idea con menos distancia.', { sided: true, min: 10, max: 20 }),
@@ -2289,8 +2325,8 @@ var DAYS = {
   strength: {
     label: 'Fuerza global',
     eyebrow: 'Día de fuerza',
-    intro: 'Fuerza de piernas, empuje y tracción, con prehab de isquios y gemelos. Es la sesión principal de la semana; si el partido está cerca, reduce el volumen.',
-    duration: '65–75 min',
+    intro: 'Fuerza de piernas, empuje y tracción, con prehab de isquios y gemelos. Es la sesión principal de la semana: unos 60 minutos, con cuatro ejercicios básicos y cuatro complementarios.',
+    duration: '55–60 min',
     intensity: 'RPE 7–8',
     warmupTitle: 'Calentamiento progresivo',
     warmupDuration: '10 min',
@@ -2303,14 +2339,14 @@ var DAYS = {
     ],
     ramp: 'Antes de la sentadilla haz 2–3 series de aproximación (barra, 50 %, 70 %). No cuentan como series de trabajo.',
     exercises: [
-      p('sentadilla', { group: 'Fuerza base', sets: 4, repMin: 5, repMax: 6, load: 'RPE 7–8 · 2–3 RIR', restSec: 180 }),
-      p('rdl', { group: 'Fuerza base', sets: 3, repMin: 6, repMax: 8, load: 'RPE 7 · 3 RIR', restSec: 150 }),
-      p('bench', { group: 'Fuerza base', sets: 3, repMin: 6, repMax: 8, load: 'RPE 7–8', restSec: 150 }),
-      p('row', { group: 'Fuerza base', sets: 3, repMin: 8, repMax: 10, load: 'RPE 7', restSec: 120 }),
-      p('bulgara', { group: 'Unilateral y prehab', sets: 2, repMin: 8, repMax: 8, load: 'RPE 7 · por lado', restSec: 90, ret: 'opt', note: 'Anota las repeticiones por lado y empieza por la pierna más débil.' }),
-      p('nordic', { group: 'Unilateral y prehab', sets: 3, repMin: 5, repMax: 6, load: 'Excéntrico controlado', restSec: 120, ret: 'opt', retReps: [3, 4], retNote: 'Tras una pausa larga genera mucha agujeta: haz 3–4 repeticiones con ayuda de las manos o de una banda.', note: 'Si no controlas la bajada, usa una banda o baja a 3–4 repeticiones.' }),
-      p('gemelo', { group: 'Unilateral y prehab', sets: 3, repMin: 10, repMax: 12, load: 'RPE 8', restSec: 60, ret: 'opt' }),
-      p('face-pull', { group: 'Hombro y escápulas', sets: 2, repMin: 12, repMax: 15, load: 'RPE 6–7 · ligero', restSec: 60, ret: 'opt' })
+      p('sentadilla', { group: 'Fuerza base', sets: 3, repMin: 5, repMax: 6, load: 'RPE 7–8 · 2–3 RIR', restSec: 150 }),
+      p('rdl', { group: 'Fuerza base', sets: 3, repMin: 6, repMax: 8, load: 'RPE 7 · 3 RIR', restSec: 120 }),
+      p('bench', { group: 'Fuerza base', sets: 3, repMin: 6, repMax: 8, load: 'RPE 7–8', restSec: 120 }),
+      p('row', { group: 'Fuerza base', sets: 3, repMin: 8, repMax: 10, load: 'RPE 7', restSec: 90 }),
+      p('bulgara', { group: 'Unilateral y prehab', sets: 2, repMin: 8, repMax: 8, load: 'RPE 7 · por lado', restSec: 75, ret: 'opt', note: 'Anota las repeticiones por lado y empieza por la pierna más débil.' }),
+      p('nordic', { group: 'Unilateral y prehab', sets: 2, repMin: 5, repMax: 6, load: 'Excéntrico controlado', restSec: 90, ret: 'opt', retReps: [3, 4], retNote: 'Tras una pausa larga genera mucha agujeta: haz 3–4 repeticiones con ayuda de las manos o de una banda.', note: 'Si no controlas la bajada, usa una banda o baja a 3–4 repeticiones.' }),
+      p('gemelo', { group: 'Unilateral y prehab', sets: 2, repMin: 10, repMax: 12, load: 'RPE 8', restSec: 60, ret: 'opt' }),
+      p('face-pull', { group: 'Hombro y escápulas', sets: 2, repMin: 12, repMax: 15, load: 'RPE 6–7 · ligero', restSec: 45, ret: 'opt' })
     ],
     finish: ['Respiración 90/90 durante 2 minutos.', 'Estiramiento suave de psoas, 30 segundos por lado.', 'Anota cómo has terminado; si las últimas series pierden técnica, la próxima vez baja un poco la carga.'],
     coach: ['Si hay partido en menos de 48 h, quita la última serie de sentadilla y peso muerto y omite el curl nórdico: genera agujetas.', 'Deja 2–3 repeticiones en reserva: no busques el fallo.', 'En los unilaterales, empieza siempre por la pierna más débil.']
@@ -2345,7 +2381,7 @@ var DAYS = {
   football: {
     label: 'Día de fútbol',
     eyebrow: 'Complemento de campo',
-    intro: 'Complemento corto para un día de campo: cadera, isquios y aductores sin añadir fatiga innecesaria. Hazlo después del entrenamiento o separado de él por varias horas.',
+    intro: 'Complemento corto para un día de campo: cadera, isquios y aductores sin añadir fatiga innecesaria. Hazlo después del entrenamiento de campo.',
     duration: '40–45 min',
     intensity: 'RPE 6–7',
     warmupTitle: 'Calentamiento corto',
@@ -2367,7 +2403,7 @@ var DAYS = {
       p('pallof', { group: 'Bloque complementario', sets: 2, repMin: 10, repMax: 10, load: 'Control · por lado', restSec: 45, ret: 'opt' })
     ],
     finish: ['Movilidad suave de cadera y tobillo, 2 minutos.', 'Respiración 90/90 durante 2 minutos.', 'Hidrátate y prioriza la cena; no añadas trabajo extra.'],
-    coach: ['Si el gimnasio va antes del campo, cambia a la sesión de activación.', 'Si compites en menos de 48 h, omite el curl nórdico y el Copenhagen, y haz solo el resto. Si notas dolor en isquios o ingle, omítelos también.', 'Anota las cargas para mantener la fuerza durante la temporada.']
+    coach: ['Si el gimnasio te toca antes del campo, haz mejor la sesión de activación.', 'Si compites en menos de 48 h, omite el curl nórdico y el Copenhagen, y haz solo el resto. Si notas dolor en isquios o ingle, omítelos también.', 'Anota las cargas para mantener la fuerza durante la temporada.']
   },
   match: {
     label: 'Día de partido',
@@ -2495,7 +2531,7 @@ var EVIDENCE = [
 
 var EVIDENCE_MAP = [
   ['Calentamiento', 'Una revisión de 6 ensayos con 6.344 futbolistas encontró alrededor de un 30 % menos de lesiones con el programa FIFA 11+ (RR 0,70), con resultados heterogéneos entre estudios (Sadigursky, 2017).'],
-  ['Aductores', 'En equipos masculinos noruegos semiprofesionales, un programa de aductores basado en el Copenhagen se asoció a menos problemas de ingle: 13,5 % frente a 21,3 % de prevalencia media (Harøy, 2019). No demuestra que un solo ejercicio baste.'],
+  ['Aductores', 'En 35 equipos masculinos noruegos semiprofesionales, un programa de un solo ejercicio (el Copenhagen, con tres niveles de dificultad, tres veces por semana en pretemporada y una en competición) se asoció a menos problemas de ingle: 13,5 % frente a 21,3 % de prevalencia media durante la temporada (Harøy, 2019). Los jugadores eran semiprofesionales y el resultado era autodeclarado: no garantiza el mismo efecto en otros casos.'],
   ['Isquios', 'Una revisión de 15 estudios en varios deportes encontró la mitad de lesiones de isquios (RR 0,49) en los programas que incluían el curl nórdico (van Dyk, 2019). Son programas completos, no solo el nórdico.'],
   ['Carga', 'Los cambios bruscos de carga se asocian a más riesgo de lesión; conviene subir de forma gradual y respetar la recuperación (Soligard, 2016).'],
   ['Progresión', 'Subir la carga cuando se completa el rango de repeticiones con buena técnica es la pauta general de progresión en adultos sanos (ACSM, 2009).'],
@@ -2533,11 +2569,101 @@ function inputNumber(value) {
   return number === null ? '' : String(number);
 }
 
+/* Campos de una serie ---------------------------------------------------------------
+ * Peso: de 0 a 999 kg con 2 decimales como máximo. Repeticiones, segundos, minutos o
+ * metros: enteros de 0 al máximo de su unidad. Lo que no se puede guardar tal cual se
+ * ajusta (o queda vacío) y la interfaz lo explica: lo que se ve es siempre lo guardado.
+ */
+var SET_WEIGHT_MAX = 999;
+var SET_MAX_BY_UNIT = { seg: 600, min: 120, m: 500 };
+var SET_COUNT_MAX = 999;
+
+function setFieldMax(exercise, field) {
+  if (field === 'weight') return SET_WEIGHT_MAX;
+  return (exercise && SET_MAX_BY_UNIT[exercise.unit]) || SET_COUNT_MAX;
+}
+
+/**
+ * Interpreta lo escrito en un campo de serie. Devuelve { value, exact, reason }:
+ * `value` es lo que se guarda (null = vacío); `exact` dice si coincide con lo escrito;
+ * `reason` ('range' | 'decimals' | 'integer') explica el ajuste cuando no coincide.
+ */
+function parseSetEntry(raw, field, max) {
+  var text = raw === null || raw === undefined ? '' : String(raw).trim();
+  if (!text) return { value: null, exact: true, reason: null };
+  var number = Number(text.split(',').join('.'));
+  if (!isFinite(number) || number < 0) return { value: null, exact: false, reason: 'range' };
+  if (number > max) return { value: max, exact: false, reason: 'range' };
+  var value = Math.min(max, field === 'reps' ? Math.round(number) : Math.round(number * 100) / 100);
+  if (value === number) return { value: value, exact: true, reason: null };
+  return { value: value, exact: false, reason: field === 'reps' ? 'integer' : 'decimals' };
+}
+
+/** Mensaje corto con el límite real del campo («Peso: entre 0 y 999 kg.»). */
+function setEntryMessage(exercise, field, reason) {
+  if (field === 'weight') {
+    return reason === 'decimals' ? 'Peso: 2 decimales como máximo.' : 'Peso: entre 0 y ' + SET_WEIGHT_MAX + ' kg.';
+  }
+  var label = exercise ? capitalize(unitLongText(exercise)) : 'Repeticiones';
+  return label + ': número entero de 0 a ' + setFieldMax(exercise, 'reps') + '.';
+}
+
+/** Lo que de verdad quedó guardado, para el aviso a lectores de pantalla. */
+function setEntrySavedText(field, value) {
+  if (value === null || value === undefined) return 'El campo queda vacío.';
+  return 'Guardado: ' + formatNumber(value) + (field === 'weight' ? ' kg' : '') + '.';
+}
+
 function capitalize(text) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function buildEvidenceHtml(h) {
+/** Id del título del ejercicio: los botones de sus desplegables lo usan como descripción («Historial» → de qué ejercicio). */
+function ownerIdFor(exerciseId) {
+  return 'tr-ex-name-' + String(exerciseId).replace(/[^a-z0-9-]/gi, '-');
+}
+
+var CHEVRON = '<svg class="tr-chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6"></path></svg>';
+var CHECK_SVG = '<svg class="fx-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12.5l4.5 4.5L19 7"></path></svg>';
+var RING_SVG = '<circle class="fx-ring-track" cx="22" cy="22" r="19"></circle><circle class="fx-ring-arc" cx="22" cy="22" r="19" pathLength="1"></circle>';
+
+/**
+ * Desplegable accesible: botón con aria-expanded + panel que se anima con grid-template-rows (0fr → 1fr).
+ * `label` y `meta` llegan ya escapados; `id` solo lleva letras, números y guiones.
+ */
+function accordionHtml(h, id, label, body, open, meta, ownerId) {
+  var panelId = 'tr-acc-' + id;
+  var buttonId = panelId + '-btn';
+  return '<div class="tr-acc' + (open ? ' is-open' : '') + '" data-acc="' + h(id) + '">' +
+    '<button type="button" class="tr-acc-btn" id="' + h(buttonId) + '" aria-expanded="' + (open ? 'true' : 'false') + '" aria-controls="' + h(panelId) + '"' + (ownerId ? ' aria-describedby="' + h(ownerId) + '"' : '') + '>' +
+      '<span class="tr-acc-label">' + label + '</span>' + (meta ? '<span class="tr-acc-meta">' + meta + '</span>' : '') + CHEVRON +
+    '</button>' +
+    '<div class="tr-acc-panel" id="' + h(panelId) + '">' +
+      '<div class="tr-acc-inner"><div class="tr-acc-body">' + body + '</div></div>' +
+    '</div></div>';
+}
+
+/**
+ * En la vuelta progresiva el esfuerzo objetivo baja: una etiqueta «RPE 7–8 · 2–3 RIR» pasaría
+ * a contradecir el aviso de la fase («3–4 repeticiones en reserva»). Los textos sin RPE no cambian.
+ */
+function returnLoad(load) {
+  var text = String(load);
+  var match = /^RPE (\d+)/.exec(text);
+  if (!match || Number(match[1]) < 6) return text;
+  return text.replace(/^RPE \d+(?:–\d+)?/, 'RPE 5–6').replace(/\d+(?:–\d+)? RIR/, '3–4 RIR');
+}
+
+/** Claves de la sesión: durante la vuelta, la reserva de repeticiones es la de la fase, no la del plan normal. */
+function coachTips(day, returning) {
+  var list = [];
+  for (var i = 0; i < day.coach.length; i += 1) {
+    list.push(returning ? day.coach[i].split('2–3 repeticiones en reserva').join('3–4 repeticiones en reserva') : day.coach[i]);
+  }
+  return list;
+}
+
+function buildEvidenceHtml(h, open) {
   var references = '';
   var i;
   for (i = 0; i < EVIDENCE.length; i += 1) {
@@ -2547,15 +2673,11 @@ function buildEvidenceHtml(h) {
   for (i = 0; i < EVIDENCE_MAP.length; i += 1) {
     map += '<li><strong>' + h(EVIDENCE_MAP[i][0]) + ':</strong> ' + h(EVIDENCE_MAP[i][1]) + '</li>';
   }
-  return '<details class="card tr-evidence" id="tr-evidence">' +
-    '<summary><span>Evidencia y criterios</span><span class="tr-chip">' + EVIDENCE.length + ' fuentes</span></summary>' +
-    '<div class="tr-evidence-body">' +
-      '<p>El plan combina fuerza general, prehab de isquios y aductores, y activación neuromuscular. Los estudios citados evalúan programas completos en poblaciones concretas: no prometen que un ejercicio evite una lesión. No es una pauta médica ni un programa de rehabilitación.</p>' +
-      '<ul class="tr-evidence-map">' + map + '</ul>' +
-      '<ol class="tr-refs">' + references + '</ol>' +
-      '<p class="tr-disclaimer">Material educativo. No sustituye una valoración médica o de fisioterapia. Ante dolor agudo, hinchazón, inestabilidad o dolor que empeora 24 h después, para y consulta.</p>' +
-    '</div>' +
-  '</details>';
+  var body = '<p>El plan combina fuerza general, prehab de isquios y aductores, y activación neuromuscular. Los estudios citados evalúan programas completos en poblaciones concretas: no prometen que un ejercicio evite una lesión. No es una pauta médica ni un programa de rehabilitación.</p>' +
+    '<ul class="tr-evidence-map">' + map + '</ul>' +
+    '<ol class="tr-refs">' + references + '</ol>' +
+    '<p class="tr-disclaimer">Material educativo. No sustituye una valoración médica o de fisioterapia. Ante dolor agudo, hinchazón, inestabilidad o dolor que empeora 24 h después, para y consulta.</p>';
+  return accordionHtml(h, 'evidence', 'Ver criterios y fuentes', body, open, EVIDENCE.length + ' fuentes');
 }
 
 export function mount(root, ctx) {
@@ -2580,6 +2702,7 @@ export function mount(root, ctx) {
   var lastAdvice = '';
   var controller = typeof AbortController === 'function' ? new AbortController() : null;
   var listenerOptions = controller ? { signal: controller.signal } : undefined;
+  var captureOptions = controller ? { capture: true, signal: controller.signal } : true;
   var saveTimer = null;
   var dirty = false;
   var saveVersion = 0;
@@ -2590,13 +2713,44 @@ export function mount(root, ctx) {
   var audioContext = null;
   var announceQueue = [];
   var announceTimer = null;
+  // Estado visual que sobrevive a los repintados: desplegables abiertos, dónde se muestra «Guardado»…
+  var openMap = {};
+  var firstPaint = true;
+  var revealCount = 0;
+  var complete = false;
+  var shownSets = 0;
+  var statusTarget = '';
+  var demoTimer = null;
+  var lastCelebrate = 0;
   var api;
 
+  function reveal_(extra) {
+    if (!firstPaint) return '';
+    var index = revealCount;
+    revealCount += 1;
+    return ' data-reveal style="--i:' + (index < 6 ? index : 0) + (extra || '') + '"';
+  }
+
+  /** «Guardado · hh:mm» se muestra junto a lo que se edita (tarjeta, cierre) y, además, al final de la vista. */
+  function setStatusTarget(selector) {
+    if (selector === statusTarget) return;
+    if (statusTarget) {
+      var previous = root.querySelector(statusTarget);
+      if (previous && previous.textContent === 'Guardando…') previous.textContent = '';
+    }
+    statusTarget = selector || '';
+  }
+
   function setStatus(text, isError) {
-    var status = root.querySelector('#tr-save');
-    if (!status) return;
-    status.textContent = text;
-    status.classList.toggle('is-error', Boolean(isError));
+    var selectors = ['#tr-save'];
+    if (statusTarget) selectors.push(statusTarget);
+    for (var i = 0; i < selectors.length; i += 1) {
+      var status = root.querySelector(selectors[i]);
+      if (!status) continue;
+      status.textContent = text;
+      status.classList.toggle('is-error', Boolean(isError));
+      status.classList.toggle('is-saved', !isError && text.indexOf('Guardado') === 0);
+    }
   }
 
   /** Los avisos de un mismo instante se juntan en uno solo para que ninguno pise al otro. */
@@ -2655,6 +2809,8 @@ export function mount(root, ctx) {
       if (disposed || version !== saveVersion) return;
       dirty = false;
       setStatus('Guardado · ' + formatTime());
+      // Sin un lugar propio donde mostrarlo, el aviso llega a los lectores de pantalla por el anuncio general.
+      if (!statusTarget) announce('Guardado.');
       notify();
     }, function () {
       if (disposed || version !== saveVersion) return;
@@ -2769,21 +2925,28 @@ export function mount(root, ctx) {
     if (!bar) return;
     if (!rest) {
       bar.hidden = true;
+      bar.classList.remove('is-in', 'is-finished');
       if (section) section.classList.remove('has-rest');
       return;
     }
-    var remaining = rest.finished ? 0 : restRemainingSeconds(rest.endAt, Date.now());
-    var total = Math.max(rest.total, remaining, 1);
+    var now = Date.now();
+    var remaining = rest.finished ? 0 : restRemainingSeconds(rest.endAt, now);
     var label = bar.querySelector('#tr-rest-label');
     var time = bar.querySelector('#tr-rest-time');
-    var fill = bar.querySelector('#tr-rest-fill');
-    var labelText = (rest.finished ? 'Descanso terminado · ' : 'Descanso · ') + rest.name;
-    var timeText = formatClock(remaining);
+    var ringEl = bar.querySelector('#tr-rest-ring');
+    var labelText = (rest.finished ? 'Descanso terminado' : 'Descanso') + ' · ' + rest.name;
+    var timeText = rest.finished ? 'Listo' : formatClock(remaining);
     if (label && label.textContent !== labelText) label.textContent = labelText;
     if (time && time.textContent !== timeText) time.textContent = timeText;
-    if (fill) fill.style.width = Math.round(((total - remaining) / total) * 100) + '%';
+    // El anillo se vacía a medida que pasa el descanso; al terminar se muestra lleno y en verde.
+    if (ringEl) ring(ringEl, rest.finished ? 1 : restFraction(rest.endAt, rest.total, now));
     bar.classList.toggle('is-finished', rest.finished);
-    bar.hidden = false;
+    if (bar.hidden) {
+      bar.hidden = false;
+      bar.classList.remove('is-in');
+      void bar.offsetWidth;
+      bar.classList.add('is-in');
+    }
     if (section) section.classList.add('has-rest');
   }
 
@@ -2791,6 +2954,24 @@ export function mount(root, ctx) {
     stopRestTimers();
     rest = null;
     paintRest();
+  }
+
+  /** «Saltar»: cierra el cronómetro y lo anuncia (si no, la región viva seguiría diciendo «…iniciado»). */
+  function skipRest() {
+    if (!rest) return;
+    var finished = rest.finished;
+    var bar = root.querySelector('#tr-rest');
+    var hadFocus = !!(bar && document.activeElement && bar.contains(document.activeElement));
+    hideRest();
+    announce(finished ? 'Cronómetro de descanso cerrado.' : 'Descanso saltado.');
+    // la barra se oculta: el foco no debe caer al <body>; va al primer campo de serie vacío
+    if (hadFocus) {
+      var inputs = root.querySelectorAll('.tr-input:not([disabled])');
+      var next = null;
+      for (var i = 0; i < inputs.length && !next; i += 1) if (inputs[i].value === '') next = inputs[i];
+      next = next || inputs[0];
+      if (next && typeof next.focus === 'function') next.focus();
+    }
   }
 
   function finishRest() {
@@ -2806,6 +2987,7 @@ export function mount(root, ctx) {
     if (!late) {
       playBeep();
       vibrate();
+      pop(root.querySelector('#tr-rest'));
     }
     restHideTimer = setTimeout(hideRest, 12000);
   }
@@ -2832,25 +3014,28 @@ export function mount(root, ctx) {
 
   function adjustRest(delta) {
     if (!rest || rest.finished) return;
-    rest.endAt += delta * 1000;
-    rest.total = Math.max(1, rest.total + delta);
+    var next = shiftRest(rest, delta);
+    rest.endAt = next.endAt;
+    rest.total = next.total;
     if (restRemainingSeconds(rest.endAt, Date.now()) <= 0) finishRest();
     else paintRest();
   }
 
   function restBarHtml() {
-    return '<div class="tr-rest" id="tr-rest" role="group" aria-label="Cronómetro de descanso" hidden>' +
+    return '<div class="tr-rest fx-glass-strong" id="tr-rest" role="group" aria-label="Cronómetro de descanso" hidden>' +
       '<div class="tr-rest-main">' +
-        '<p class="tr-rest-label" id="tr-rest-label"></p>' +
-        '<p class="tr-rest-time" id="tr-rest-time" role="timer" aria-live="off">0:00</p>' +
-        '<div class="tr-rest-track" aria-hidden="true"><span id="tr-rest-fill"></span></div>' +
+        '<svg class="fx-ring tr-rest-ring" id="tr-rest-ring" viewBox="0 0 44 44" aria-hidden="true" focusable="false" style="--pct:1">' + RING_SVG + '</svg>' +
+        '<div class="tr-rest-copy">' +
+          '<p class="tr-rest-label" id="tr-rest-label"></p>' +
+          '<p class="tr-rest-time" id="tr-rest-time" role="timer" aria-live="off">0:00</p>' +
+        '</div>' +
+        '<label class="tr-rest-sound" for="tr-rest-sound"><input type="checkbox" id="tr-rest-sound" aria-label="Sonido al terminar el descanso"' + (soundEnabled() ? ' checked' : '') + '><span>Sonido</span></label>' +
       '</div>' +
       '<div class="tr-rest-actions">' +
-        '<button type="button" class="btn tr-rest-btn" data-rest="-15" aria-label="Restar 15 segundos">−15 s</button>' +
-        '<button type="button" class="btn tr-rest-btn" data-rest="15" aria-label="Sumar 15 segundos">+15 s</button>' +
-        '<button type="button" class="btn tr-rest-btn" data-rest="skip">Saltar</button>' +
+        '<button type="button" class="fx-btn fx-btn-ghost tr-rest-btn" data-rest="-15" aria-label="Restar 15 segundos">−15 s</button>' +
+        '<button type="button" class="fx-btn fx-btn-ghost tr-rest-btn" data-rest="15" aria-label="Sumar 15 segundos">+15 s</button>' +
+        '<button type="button" class="fx-btn tr-rest-btn" data-rest="skip">Saltar</button>' +
       '</div>' +
-      '<label class="tr-rest-sound" for="tr-rest-sound"><input type="checkbox" id="tr-rest-sound"' + (soundEnabled() ? ' checked' : '') + '><span>Sonido al terminar</span></label>' +
     '</div>';
   }
 
@@ -2916,10 +3101,13 @@ export function mount(root, ctx) {
   function recordHtml(item, state) {
     var check = recordCheckFor(item, state);
     if (!check.summary.length) return '';
-    return '<span class="tr-pr-badge">Nuevo récord</span> <span class="tr-pr-text">' + h(recordSummaryText(state.exercise, check.summary)) + '</span>';
+    return '<span class="tr-pr-badge fx-pill">Nuevo récord</span> <span class="tr-pr-text">' + h(recordSummaryText(state.exercise, check.summary)) + '</span>';
   }
 
-  /** Anuncia solo los récords que mejoran lo ya anunciado; con silent solo toma nota del punto de partida. */
+  /**
+   * Anuncia solo los récords que mejoran lo ya anunciado; con silent solo toma nota del punto de partida.
+   * Devuelve true si hay un récord nuevo que celebrar.
+   */
   function trackRecords(item, state, silent) {
     var check = recordCheckFor(item, state);
     var messages = [];
@@ -2932,16 +3120,17 @@ export function mount(root, ctx) {
       }
     }
     if (messages.length && !silent) announce('Nuevo récord en ' + state.exercise.name + '. ' + messages.join('. ') + '.');
+    return messages.length > 0 && !silent;
   }
 
   function historyHtml(item, state) {
     var exercise = state.exercise;
     var info = historyFor(item, state);
     var recent = recentSessions(exercise, info.sessions, HISTORY_SESSIONS);
-    var title = recent.length ? 'Historial (' + recent.length + (recent.length === 1 ? ' sesión)' : ' sesiones)') : 'Historial';
+    var meta = recent.length ? recent.length + (recent.length === 1 ? ' sesión' : ' sesiones') : '';
     var body = '';
     if (!recent.length) {
-      body = '<p class="tr-small muted">Todavía no hay sesiones anteriores de esta variante. Cuando las haya, verás aquí cómo evoluciona.</p>';
+      body = '<p class="tr-small">Todavía no hay sesiones anteriores de esta variante. Cuando las haya, verás aquí cómo evoluciona.</p>';
     } else {
       var kind = chartKindFor(exercise);
       var points = [];
@@ -2952,20 +3141,21 @@ export function mount(root, ctx) {
       var trend = kind ? trendText(chartLabelFor(exercise, kind), ' ' + recordUnitFor(exercise, kind), points) : '';
       if (points.length >= 2) {
         body += '<figure class="tr-chart-fig">' + sparklineSvg(points, 'Gráfico: ' + trend) +
-          '<figcaption class="tr-small muted" aria-hidden="true">' + h(trend) + '</figcaption></figure>';
+          '<figcaption class="tr-small" aria-hidden="true">' + h(trend) + '</figcaption></figure>';
       }
       var withValue = kind === 'e1rm';
       var rows = '';
       for (i = 0; i < recent.length; i += 1) {
-        rows += '<tr><th scope="row">' + h(formatShortDate(recent[i].date)) + '</th><td>' + h(recent[i].best) + '</td><td>' + h(recent[i].work) + '</td>' +
-          (withValue ? '<td>' + (recent[i].value !== null ? h(formatKg(recent[i].value)) : '—') + '</td>' : '') + '</tr>';
+        rows += '<tr role="row"><th scope="row" role="rowheader">' + h(formatShortDate(recent[i].date)) + '</th><td role="cell" data-label="Mejor serie">' + h(recent[i].best) + '</td><td role="cell" data-label="Trabajo">' + h(recent[i].work) + '</td>' +
+          (withValue ? '<td role="cell" data-label="1RM est.">' + (recent[i].value !== null ? h(formatKg(recent[i].value)) : '—') + '</td>' : '') + '</tr>';
       }
-      body += '<table class="tr-hist-table"><caption class="tr-sr">Últimas ' + recent.length + (recent.length === 1 ? ' sesión' : ' sesiones') + ' de ' + h(exercise.name) + ', de la más reciente a la más antigua</caption>' +
-        '<thead><tr><th scope="col">Fecha</th><th scope="col">Mejor serie</th><th scope="col">Trabajo</th>' + (withValue ? '<th scope="col">1RM est.</th>' : '') + '</tr></thead>' +
+      body += '<table class="tr-hist-table" role="table"><caption class="tr-sr">Últimas ' + recent.length + (recent.length === 1 ? ' sesión' : ' sesiones') + ' de ' + h(exercise.name) + ', de la más reciente a la más antigua</caption>' +
+        '<thead><tr role="row"><th scope="col" role="columnheader">Fecha</th><th scope="col" role="columnheader">Mejor serie</th><th scope="col" role="columnheader">Trabajo</th>' + (withValue ? '<th scope="col" role="columnheader">1RM est.</th>' : '') + '</tr></thead>' +
         '<tbody>' + rows + '</tbody></table>';
-      if (withValue) body += '<p class="tr-small muted">El 1RM estimado usa la fórmula de Epley (peso × (1 + repeticiones / 30)) y solo con series de hasta 12 repeticiones. Es una referencia, no una prueba de máximos.</p>';
+      if (withValue) body += '<p class="tr-small">El 1RM estimado usa la fórmula de Epley (peso × (1 + repeticiones / 30)) y solo con series de hasta 12 repeticiones. Es una referencia, no una prueba de máximos.</p>';
     }
-    return '<details class="tr-disclosure" data-history><summary>' + h(title) + '</summary><div class="tr-disclosure-body">' + body + '</div></details>';
+    var id = 'ex-' + item.exercise.id + '-hist';
+    return accordionHtml(h, id, 'Historial', body, Boolean(openMap[id]), meta ? h(meta) : '', ownerIdFor(item.exercise.id));
   }
 
   function summarize() {
@@ -3039,7 +3229,7 @@ export function mount(root, ctx) {
       if (current.ready.length > 0 && phase.key === 'return') {
         tips.push('Vuelta progresiva: mantén la carga de ' + current.ready.slice(0, 2).join(' y ') + ' una sesión más antes de subir.');
       } else if (current.ready.length > 0) {
-        tips.push('Listo para subir: ' + current.ready.slice(0, 2).join(' y ') + '. Añade 2,5 kg o una repetición con 2–3 RIR.');
+        tips.push('Listo para subir: ' + current.ready.slice(0, 2).join(' y ') + '. Añade 2,5 kg o una repetición con 2–3 repeticiones en reserva.');
       }
       if (current.doneSets < current.plannedSets) {
         var remaining = current.plannedSets - current.doneSets;
@@ -3060,9 +3250,9 @@ export function mount(root, ctx) {
     var list = '';
     for (var i = 0; i < tips.length; i += 1) list += '<li>' + h(tips[i]) + '</li>';
     return '<div class="tr-stats">' +
-        '<div class="tr-stat"><strong>' + current.doneSets + ' / ' + current.plannedSets + '</strong><span>series previstas</span></div>' +
-        '<div class="tr-stat"><strong>' + current.doneExercises + ' / ' + current.plannedExercises + '</strong><span>ejercicios</span></div>' +
-        '<div class="tr-stat"><strong>' + volumeText + '</strong><span>carga total</span></div>' +
+        '<div class="tr-stat fx-flat"><strong>' + current.doneSets + ' / ' + current.plannedSets + '</strong><span>series previstas</span></div>' +
+        '<div class="tr-stat fx-flat"><strong>' + current.doneExercises + ' / ' + current.plannedExercises + '</strong><span>ejercicios</span></div>' +
+        '<div class="tr-stat fx-flat"><strong>' + volumeText + '</strong><span>carga total</span></div>' +
       '</div>' +
       '<p class="tr-compare">' + h(comparisonText(current)) + '</p>' +
       (list ? '<ul class="tr-tips">' + list + '</ul>' : '');
@@ -3090,14 +3280,18 @@ export function mount(root, ctx) {
         extra = 'Hoy no se reducen series: este día no busca fatiga.';
       }
       extra += ' Si vuelves de una lesión, valida la progresión con tu fisioterapeuta.';
+    } else if (!phaseAdjustsDay(dayKey)) {
+      // Activación, partido, recuperación y descanso no son días de progresar: ni subir carga ni buscar repeticiones en reserva.
+      body = 'Hoy no toca progresar: mueve con calidad y termina con energía. Subir la carga se reserva para los días de fuerza.';
+      extra = phase.key === 'maintain' ? 'La fase de mantenimiento no cambia este día.' : 'No busques fatiga.';
     } else if (phase.key === 'maintain') {
       body = 'Conserva las cargas y prioriza recuperar. Si la semana está cargada, quita la última serie de los básicos.';
       extra = 'No fuerces progresiones esta semana.';
     } else {
       body = 'Busca 2–3 repeticiones en reserva en las series principales. Sube la carga cuando completes el máximo del rango con una técnica estable.';
-      extra = phaseAdjustsDay(dayKey) ? 'Series completas del plan.' : 'Mantén el foco en la calidad, no en acumular fatiga.';
+      extra = 'Series completas del plan.';
     }
-    return '<div class="tr-banner" role="note">' +
+    return '<div class="tr-banner fx-flat" role="note"' + reveal_() + '>' +
       '<span class="tr-banner-mark" aria-hidden="true">' + (phase.key === 'return' ? '↗' : phase.key === 'maintain' ? '=' : '↑') + '</span>' +
       '<div><p class="tr-banner-title">' + h(title) + '</p>' +
       '<p>' + h(body) + '</p>' +
@@ -3109,15 +3303,15 @@ export function mount(root, ctx) {
   function otherSessionNotice() {
     var entry = getDayLog(training, date);
     if (!entry || !DAYS[entry.day] || entry.day === dayKey || !entryHasWork(entry)) return '';
-    return '<p class="tr-notice" role="note"><strong>Ya hay trabajo registrado hoy como «' + h(DAYS[entry.day].label) + '».</strong> Lo que anotes aquí se suma al mismo día y cuenta en el resumen del día.</p>';
+    return '<p class="tr-notice fx-flat" role="note"><strong>Ya hay trabajo registrado hoy como «' + h(DAYS[entry.day].label) + '».</strong> Lo que anotes aquí se suma al mismo día y cuenta en el resumen del día.</p>';
   }
 
   function warmupHtml() {
     var items = '';
     for (var i = 0; i < day.warmup.length; i += 1) {
       var item = day.warmup[i];
-      items += '<li><span class="tr-step" aria-hidden="true">' + (i + 1) + '</span>' +
-        '<div class="tr-warmup-copy"><strong>' + h(item.n) + '</strong> <span class="tr-dose">' + h(item.d) + '</span>' +
+      items += '<li class="fx-flat"><span class="tr-step" aria-hidden="true">' + (i + 1) + '</span>' +
+        '<div class="tr-warmup-copy"><p><strong>' + h(item.n) + '</strong> <span class="tr-dose">' + h(item.d) + '</span></p>' +
         '<p>' + h(item.c) + '</p></div></li>';
     }
     var ramp = day.ramp || '';
@@ -3125,9 +3319,9 @@ export function mount(root, ctx) {
       ramp = 'Vuelta progresiva: haz 3 aproximaciones (barra, 50 %, 70 %) y empieza la primera serie con una carga ligera, no con la de antes de la pausa. ' + ramp;
     }
     var rampHtml = ramp ? '<div class="tr-callout"><strong>Series de aproximación</strong><p>' + h(ramp) + '</p></div>' : '';
-    return '<section class="card tr-block">' +
-      '<div class="tr-block-head"><div><p class="eyebrow">Paso 1</p><h3 id="tr-warmup-title">' + h(day.warmupTitle) + '</h3></div>' +
-      (day.warmupDuration ? '<span class="tr-chip">' + h(day.warmupDuration) + '</span>' : '') + '</div>' +
+    return '<section class="tr-panel" aria-labelledby="tr-warmup-title"' + reveal_() + '>' +
+      '<div class="tr-block-head"><div><p class="eyebrow"><i></i>Paso 1</p><h3 id="tr-warmup-title">' + h(day.warmupTitle) + '</h3></div>' +
+      (day.warmupDuration ? '<span class="tr-chip fx-flat fx-pill">' + h(day.warmupDuration) + '</span>' : '') + '</div>' +
       '<ol class="tr-warmup">' + items + '</ol>' + rampHtml +
     '</section>';
   }
@@ -3143,21 +3337,22 @@ export function mount(root, ctx) {
     var hint = hasPrevious ? formatSetShort(exercise, previousSet) : '';
     var rowId = 'tr-' + exercise.id + '-' + index;
     var hintId = rowId + '-prev';
-    var classes = 'tr-set' + (done ? ' is-done' : '') + (exercise.weighted ? '' : ' tr-set--single');
+    var classes = 'tr-set fx-flat' + (done ? ' is-done' : '') + (exercise.weighted ? '' : ' tr-set--single');
+    var context = '<span class="tr-sr">, ' + h(exercise.name) + ', serie ' + (index + 1) + '</span>';
     var weightField = '';
     if (exercise.weighted) {
-      weightField = '<div class="tr-field"><label class="tr-sr" for="' + rowId + '-w">Peso en kilogramos, ' + h(exercise.name) + ', serie ' + (index + 1) + '</label>' +
-        '<div class="tr-input-wrap"><input class="tr-input" id="' + rowId + '-w" type="number" inputmode="decimal" min="0" max="999" step="0.25" data-field="weight" data-set="' + index + '" aria-describedby="' + hintId + '" value="' + (set && numberOrNull(set.weight) !== null ? h(inputNumber(set.weight)) : '') + '"><span class="tr-unit" aria-hidden="true">kg</span></div></div>';
+      weightField = '<div class="tr-field"><label class="tr-cap" for="' + rowId + '-w">Peso <span class="tr-cap-unit">kg</span>' + context + '</label>' +
+        '<input class="tr-input" id="' + rowId + '-w" type="number" inputmode="decimal" min="0" max="' + SET_WEIGHT_MAX + '" step="0.25" data-field="weight" data-set="' + index + '" aria-describedby="' + hintId + '" value="' + (set && numberOrNull(set.weight) !== null ? h(inputNumber(set.weight)) : '') + '"></div>';
     }
-    var max = exercise.unit === 'min' ? 120 : exercise.unit === 'seg' ? 600 : exercise.unit === 'm' ? 500 : 999;
-    var repsField = '<div class="tr-field"><label class="tr-sr" for="' + rowId + '-r">' + h(capitalize(unitLongText(exercise))) + ', ' + h(exercise.name) + ', serie ' + (index + 1) + '</label>' +
-      '<div class="tr-input-wrap"><input class="tr-input" id="' + rowId + '-r" type="number" inputmode="numeric" min="0" max="' + max + '" step="1" data-field="reps" data-set="' + index + '" aria-describedby="' + hintId + '" value="' + (set && numberOrNull(set.reps) !== null ? h(inputNumber(set.reps)) : '') + '"><span class="tr-unit" aria-hidden="true">' + h(unitText(exercise)) + '</span></div></div>';
-    var useButton = hasPrevious && !stale ? '<button type="button" class="btn tr-use" data-use="' + index + '" aria-label="' + h('Usar la serie ' + (index + 1) + ' anterior de ' + exercise.name) + '">Usar</button>' : '';
+    var max = setFieldMax(exercise, 'reps');
+    var repsField = '<div class="tr-field"><label class="tr-cap" for="' + rowId + '-r">' + h(capitalize(unitLongText(exercise))) + context + '</label>' +
+      '<input class="tr-input" id="' + rowId + '-r" type="number" inputmode="numeric" min="0" max="' + max + '" step="1" data-field="reps" data-set="' + index + '" aria-describedby="' + hintId + '" value="' + (set && numberOrNull(set.reps) !== null ? h(inputNumber(set.reps)) : '') + '"></div>';
+    var useButton = hasPrevious && !stale ? '<button type="button" class="fx-btn fx-btn-ghost tr-use" data-use="' + index + '" aria-label="' + h('Usar la serie ' + (index + 1) + ' anterior de ' + exercise.name) + '">Usar</button>' : '';
     var hintText = hasPrevious ? 'Antes' + (stale ? ' (hace ' + age + ' días)' : '') + ': ' + hint : 'Sin referencia previa';
     return '<div class="' + classes + '" data-set="' + index + '">' +
-      '<div class="tr-set-label"><span>Serie ' + (index + 1) + '</span><span class="tr-set-check" aria-hidden="true">✓</span><span class="tr-sr" data-set-status>' + (done ? 'Completada' : 'Pendiente') + '</span></div>' +
+      '<div class="tr-set-label"><span class="tr-set-name">Serie ' + (index + 1) + '</span><span class="tr-set-check" aria-hidden="true">' + CHECK_SVG + '</span><span class="tr-sr" data-set-status>' + (done ? 'Completada' : 'Pendiente') + '</span></div>' +
       weightField + repsField +
-      '<div class="tr-prev"><span id="' + hintId + '">' + h(hintText) + '</span>' + useButton + '</div>' +
+      '<div class="tr-prev' + (hasPrevious ? '' : ' is-empty') + '"><span id="' + hintId + '">' + h(hintText) + '</span>' + useButton + '</div>' +
     '</div>';
   }
 
@@ -3168,7 +3363,7 @@ export function mount(root, ctx) {
     for (var i = 0; i < kept.length; i += 1) {
       parts.push(kept[i].name + ' (' + (kept[i].count === 1 ? '1 serie' : kept[i].count + ' series') + ')');
     }
-    return '<p class="tr-small muted tr-variant-kept">Registrado también en esta fecha: ' + h(parts.join(', ')) + '. Se conserva y reaparece si vuelves a elegirlo.</p>';
+    return '<p class="tr-small tr-variant-kept">Registrado también en esta fecha: ' + h(parts.join(', ')) + '. Se conserva y reaparece si vuelves a elegirlo.</p>';
   }
 
   function variantsHtml(exercise, state) {
@@ -3179,20 +3374,20 @@ export function mount(root, ctx) {
       var spec = exercise.variants[i];
       var id = groupName + '-' + spec.key;
       var description = spec.isBase ? 'Ejercicio principal del plan.' : capitalize(spec.description);
-      options += '<li class="tr-variant-option">' +
+      options += '<li class="tr-variant-option fx-flat">' +
         '<input type="radio" class="tr-variant-radio" id="' + h(id) + '" name="' + h(groupName) + '" value="' + h(spec.key) + '" data-variant-choice="' + h(spec.key) + '"' + (spec.key === state.key ? ' checked' : '') + ' aria-describedby="' + h(id) + '-meta">' +
         '<label for="' + h(id) + '"><strong>' + h(spec.name) + '</strong> <span class="tr-variant-desc">' + h(description) + '</span></label>' +
-        '<span class="tr-small muted tr-variant-meta" id="' + h(id) + '-meta">' + h(variantMeta(spec)) + '</span>' +
+        '<span class="tr-small tr-variant-meta" id="' + h(id) + '-meta">' + h(variantMeta(spec)) + '</span>' +
       '</li>';
     }
     var helpId = groupName + '-help';
-    return '<details class="tr-disclosure" data-variants><summary>Sustituir el ejercicio</summary><div class="tr-disclosure-body">' +
-      '<fieldset class="tr-variants" aria-describedby="' + h(helpId) + '">' +
+    var body = '<fieldset class="tr-variants" aria-describedby="' + h(helpId) + '">' +
         '<legend class="tr-variants-legend">Ejercicio que haces en esta sesión</legend>' +
-        '<ul class="tr-subs tr-variant-list">' + options + '</ul>' +
+        '<ul class="tr-variant-list">' + options + '</ul>' +
       '</fieldset>' +
-      '<p class="tr-small muted" id="' + h(helpId) + '">La elección se guarda para esta fecha. Cada variante tiene su propio historial y sus propias series: las cargas no se copian de una a otra.</p>' +
-    '</div></details>';
+      '<p class="tr-small" id="' + h(helpId) + '">La elección se guarda para esta fecha. Cada variante tiene su propio historial y sus propias series: las cargas no se copian de una a otra.</p>';
+    var accId = 'ex-' + exercise.id + '-variants';
+    return accordionHtml(h, accId, 'Sustituir el ejercicio', body, Boolean(openMap[accId]), '', ownerIdFor(exercise.id));
   }
 
   function exerciseHtml(item) {
@@ -3210,29 +3405,32 @@ export function mount(root, ctx) {
     var variantIntro = '';
     if (isVariant) {
       variantIntro = '<p class="tr-why"><strong>' + h(exercise.name) + ':</strong> ' + h(findVariant(base, state.key).description) + '</p>' +
-        (exercise.ownTechnique ? '' : '<p class="tr-small muted">Las pautas siguientes son las de «' + h(base.name) + '» y sirven como referencia general.</p>');
+        (exercise.ownTechnique ? '' : '<p class="tr-small">Las pautas siguientes son las de «' + h(base.name) + '» y sirven como referencia general.</p>');
     }
     var optional = item.accessory || base.optional || day.optional;
-    return '<article class="card tr-ex" data-ex="' + h(base.id) + '" data-variant="' + h(state.key) + '">' +
-      '<div class="tr-ex-head"><div class="tr-ex-title-wrap"><h4 class="tr-ex-title">' + h(exercise.name) + '</h4>' +
+    var load = plan.returning ? returnLoad(base.load) : base.load;
+    var techniqueId = 'ex-' + base.id + '-tech';
+    var technique = exercisePhotos(exercise.name, !reducedMotion()) + variantIntro +
+      '<p class="tr-why">' + h(exercise.why) + '</p>' +
+      '<ul class="tr-cues">' + cues + '</ul>' +
+      '<p class="tr-basis">Referencia: ' + h(exercise.basis) + '</p>';
+    var complete_ = state.stats.completeTarget && state.stats.doneCount > 0;
+    return '<article class="tr-ex fx-glass' + (complete_ ? ' is-complete' : '') + '" data-ex="' + h(base.id) + '" data-variant="' + h(state.key) + '"' + reveal_() + '>' +
+      '<header class="tr-ex-head"><div class="tr-ex-id"><h4 class="tr-ex-title" id="' + h(ownerIdFor(base.id)) + '">' + h(exercise.name) + '</h4>' +
         (isVariant ? '<p class="tr-ex-target tr-ex-variant">Variante de «' + h(base.name) + '»</p>' : '') +
         '<p class="tr-ex-target">' + h(base.target) + '</p></div>' +
-        '<div class="tr-presbox"><strong>' + item.target + ' × ' + h(repsRange(exercise)) + '</strong><span>' + h(unitText(exercise)) + (exercise.sided ? ' · por lado' : '') + '</span></div>' +
-      '</div>' +
-      '<div class="tr-facts"><span class="tr-chip">' + h(base.load) + '</span><span class="tr-chip">Descanso ' + h(restText(base.restSec)) + '</span>' +
-        (optional ? '<span class="tr-chip tr-chip--accent">Opcional</span>' : '') +
-        (isVariant ? '<span class="tr-chip tr-chip--accent">Variante</span>' : '') + '</div>' +
+        '<p class="tr-presbox fx-flat" aria-label="' + h('Objetivo: ' + item.target + ' series de ' + repsRange(exercise) + ' ' + unitInline(exercise) + (exercise.sided ? ' por lado' : '')) + '"><strong>' + item.target + ' × ' + h(repsRange(exercise)) + '</strong><span>' + h(unitText(exercise)) + (exercise.sided ? ' · por lado' : '') + '</span></p>' +
+      '</header>' +
+      '<div class="tr-facts"><span class="tr-chip fx-flat fx-pill">' + h(load) + '</span><span class="tr-chip fx-flat fx-pill">Descanso ' + h(restText(base.restSec)) + '</span>' +
+        (optional ? '<span class="tr-chip tr-chip--accent fx-flat fx-pill">Opcional</span>' : '') +
+        (isVariant ? '<span class="tr-chip tr-chip--accent fx-flat fx-pill">Variante</span>' : '') + '</div>' +
       notes +
       '<div class="tr-sets">' + rows + '</div>' +
+      '<p class="tr-save tr-ex-save" role="status" aria-live="polite" data-save></p>' +
       '<div class="tr-ex-feedback" data-feedback>' + feedbackFor(item, state) + '</div>' +
       '<p class="tr-pr" data-pr>' + recordHtml(item, state) + '</p>' +
       keptNoteHtml(base, state) +
-      '<details class="tr-disclosure"><summary>Técnica y por qué</summary><div class="tr-disclosure-body">' +
-        exercisePhotos(exercise.name) + variantIntro +
-        '<p class="tr-why">' + h(exercise.why) + '</p>' +
-        '<ul class="tr-cues">' + cues + '</ul>' +
-        '<p class="tr-basis">Referencia: ' + h(exercise.basis) + '</p>' +
-      '</div></details>' +
+      accordionHtml(h, techniqueId, 'Técnica y por qué', technique, Boolean(openMap[techniqueId]), '', ownerIdFor(base.id)) +
       historyHtml(item, state) +
       variantsHtml(base, state) +
     '</article>';
@@ -3288,21 +3486,26 @@ export function mount(root, ctx) {
       scale += '<span class="tr-rpe-opt"><input type="radio" class="tr-rpe-radio" name="tr-rpe" id="tr-rpe-' + n + '" value="' + n + '"' + (rpe === n ? ' checked' : '') + '>' +
         '<label for="tr-rpe-' + n + '"><span aria-hidden="true">' + n + '</span><span class="tr-sr">' + n + ' de 10, ' + h(RPE_SCALE[n]) + '</span></label></span>';
     }
-    return '<section class="card tr-block tr-close" id="tr-close">' +
-      '<div class="tr-block-head"><div><p class="eyebrow">Paso 3</p><h3 id="tr-close-title">Cierra la sesión</h3></div></div>' +
+    var finishButton = day.optional ? '' :
+      '<div class="tr-finish-row"><button type="button" class="fx-btn fx-btn-gold tr-finish-btn" data-finish>Terminar sesión</button>' +
+      '<p class="tr-small" id="tr-finish-note"></p></div>';
+    return '<section class="tr-panel tr-close" id="tr-close" aria-labelledby="tr-close-title"' + reveal_() + '>' +
+      '<div class="tr-block-head"><div><p class="eyebrow"><i></i>Paso 3</p><h3 id="tr-close-title">Cierra la sesión</h3></div></div>' +
       '<fieldset class="tr-rpe">' +
         '<legend>Esfuerzo percibido de la sesión (RPE, de 1 a 10)</legend>' +
         '<div class="tr-rpe-scale">' + scale + '</div>' +
-        '<p class="tr-small" id="tr-rpe-text" role="status" aria-live="polite">' + h(rpeText(rpe)) + '</p>' +
-        '<button type="button" class="btn tr-rpe-clear" data-rpe-clear>Quitar la valoración</button>' +
+        '<p class="tr-small tr-rpe-text" id="tr-rpe-text" role="status" aria-live="polite">' + h(rpeText(rpe)) + '</p>' +
+        '<button type="button" class="fx-btn fx-btn-ghost tr-rpe-clear" data-rpe-clear>Quitar la valoración</button>' +
       '</fieldset>' +
       '<div class="tr-notes">' +
         '<label class="tr-field-label" for="tr-notes">Notas de la sesión (opcional)</label>' +
         '<textarea class="tr-textarea" id="tr-notes" rows="3" maxlength="' + NOTES_MAX + '" aria-describedby="tr-notes-help tr-notes-count">\n' + h(notes) + '</textarea>' +
-        '<p class="tr-small muted" id="tr-notes-help">Cómo te has sentido, molestias, qué ajustar la próxima vez.</p>' +
-        '<p class="tr-small muted" id="tr-notes-count">' + notes.length + ' de ' + NOTES_MAX + ' caracteres</p>' +
+        '<p class="tr-small" id="tr-notes-help">Cómo te has sentido, molestias, qué ajustar la próxima vez.</p>' +
+        '<p class="tr-small" id="tr-notes-count">' + notes.length + ' de ' + NOTES_MAX + ' caracteres</p>' +
       '</div>' +
       '<div class="tr-advice" id="tr-advice" role="status" aria-live="polite">' + adviceHtml() + '</div>' +
+      finishButton +
+      '<p class="tr-save" id="tr-close-save" role="status" aria-live="polite"></p>' +
     '</section>';
   }
 
@@ -3326,34 +3529,41 @@ export function mount(root, ctx) {
   function finishHtml() {
     var items = '';
     for (var i = 0; i < day.finish.length; i += 1) items += '<li>' + h(day.finish[i]) + '</li>';
-    return '<section class="card tr-block">' +
-      '<div class="tr-block-head"><div><p class="eyebrow">Cierre</p><h3 id="tr-finish-title">Para terminar</h3></div></div>' +
+    return '<section class="tr-panel" aria-labelledby="tr-finish-title"' + reveal_() + '>' +
+      '<div class="tr-block-head"><div><p class="eyebrow"><i></i>Cierre</p><h3 id="tr-finish-title">Para terminar</h3></div></div>' +
       '<ul class="tr-finish">' + items + '</ul>' +
     '</section>';
   }
 
-  function sideCard(title, content, id) {
-    return '<section class="card tr-side-card"' + (id ? ' id="' + id + '"' : '') + '><h3>' + h(title) + '</h3>' + content + '</section>';
-  }
-
+  /** Claves de la sesión: columna lateral en pantallas anchas, justo antes del calentamiento en el móvil. */
   function asideHtml() {
     var keys = '';
-    for (var i = 0; i < day.coach.length; i += 1) keys += '<li>' + h(day.coach[i]) + '</li>';
-    var keyCard = sideCard('Claves de la sesión', '<ul class="tr-side-list">' + keys + '</ul>');
-    var legend = sideCard('Cómo leer la sesión',
-      '<dl class="tr-legend">' +
+    var tips = coachTips(day, plan.returning);
+    for (var i = 0; i < tips.length; i += 1) keys += '<li>' + h(tips[i]) + '</li>';
+    return '<aside class="tr-aside tr-panel" aria-labelledby="tr-keys-title"' + reveal_() + '>' +
+      '<h3 id="tr-keys-title">Claves de la sesión</h3><ul class="tr-side-list">' + keys + '</ul>' +
+    '</aside>';
+  }
+
+  function infoHtml() {
+    var legend = '<dl class="tr-legend">' +
         '<div><dt>RPE</dt><dd>Esfuerzo percibido de 1 a 10.</dd></div>' +
         '<div><dt>RIR</dt><dd>Repeticiones que dejas en reserva. 2–3 RIR significa que podrías hacer 2–3 más.</dd></div>' +
         '<div><dt>Por lado</dt><dd>Anota las mismas repeticiones en cada lado y empieza por la pierna más débil.</dd></div>' +
         '<div><dt>Antes</dt><dd>Última vez que hiciste ese mismo ejercicio. Cada variante tiene su propio historial.</dd></div>' +
         '<div><dt>Récord</dt><dd>Mejor marca de un ejercicio y variante frente a tus sesiones anteriores. La primera vez que registras algo no cuenta como récord.</dd></div>' +
         '<div><dt>Descanso</dt><dd>Al completar una serie arranca un cronómetro con el descanso recomendado; puedes ajustarlo o saltarlo.</dd></div>' +
-      '</dl>');
-    var safety = sideCard('Seguridad',
+      '</dl>';
+    return '<section class="tr-panel" aria-labelledby="tr-legend-title"' + reveal_() + '>' +
+      '<div class="tr-block-head"><div><p class="eyebrow"><i></i>Ayuda</p><h3 id="tr-legend-title">Cómo leer la sesión</h3></div></div>' +
+      accordionHtml(h, 'legend', 'Ver el significado de cada término', legend, Boolean(openMap.legend), '') +
+    '</section>' +
+    '<section class="tr-panel tr-safety" id="tr-safety" aria-labelledby="tr-safety-title"' + reveal_() + '>' +
+      '<h3 id="tr-safety-title">Seguridad</h3>' +
       '<p>Material educativo. No sustituye una valoración médica o de fisioterapia.</p>' +
       '<p>Ante un dolor agudo, hinchazón, inestabilidad o dolor que empeora a las 24 h, para y consulta.</p>' +
-      '<p class="tr-small muted">Si vuelves de una lesión, usa la fase Vuelta progresiva y valida el plan con tu profesional de referencia.</p>', 'tr-safety');
-    return '<aside class="tr-aside" aria-label="Claves de la sesión">' + keyCard + legend + safety + '</aside>';
+      '<p class="tr-small">Si vuelves de una lesión, usa la fase Vuelta progresiva y valida el plan con tu profesional de referencia.</p>' +
+    '</section>';
   }
 
   function hasAnyLogData() {
@@ -3372,10 +3582,9 @@ export function mount(root, ctx) {
 
   function toolsHtml() {
     if (!hasAnyLogData()) return '';
-    return '<details class="tr-data-tools"><summary>Datos de este día</summary>' +
-      '<p>Puedes borrar los registros de esta fecha: series, variantes elegidas, esfuerzo percibido y notas. El resto del historial se mantiene.</p>' +
-      '<button type="button" class="btn tr-btn-danger" data-reset>Borrar el registro de este día</button>' +
-    '</details>';
+    var body = '<p>Puedes borrar los registros de esta fecha: series, variantes elegidas, esfuerzo percibido y notas. El resto del historial se mantiene.</p>' +
+      '<button type="button" class="fx-btn tr-btn-danger" data-reset>Borrar el registro de este día</button>';
+    return accordionHtml(h, 'data', 'Datos de este día', body, Boolean(openMap.data), '');
   }
 
   function headerChips() {
@@ -3384,59 +3593,98 @@ export function mount(root, ctx) {
     var count = plan.returning && plan.accessoryCount ?
       plan.requiredCount + ' ejercicios + ' + plan.accessoryCount + ' opcionales' :
       plan.items.length + ' ejercicios';
-    return '<span class="tr-chip">' + h(duration) + '</span><span class="tr-chip">' + h(intensity) + '</span><span class="tr-chip">' + h(count) + '</span><span class="tr-chip tr-chip--accent">' + h(phase.label) + '</span>';
+    return '<span class="tr-chip fx-flat fx-pill">' + h(duration) + '</span><span class="tr-chip fx-flat fx-pill">' + h(intensity) + '</span><span class="tr-chip fx-flat fx-pill">' + h(count) + '</span>';
   }
 
-  function viewHtml() {
-    var snapshot = summarize();
+  function heroHtml(snapshot) {
     var options = '';
     for (var i = 0; i < PHASE_KEYS.length; i += 1) {
       var key = PHASE_KEYS[i];
       options += '<option value="' + key + '"' + (training.settings.phase === key ? ' selected' : '') + '>' + PHASE_LABELS[key] + '</option>';
     }
-    var optionalNote = day.optional ? '<p class="tr-optional-note"><strong>Bloque opcional.</strong> Si hoy no te mueves, también está bien: el descanso forma parte del plan.</p>' : '';
-    return '<div class="training" data-training-day="' + h(dayKey) + '">' +
-      '<div class="tr-header">' +
-        '<div class="tr-heading">' +
-          '<p class="eyebrow">Entrenamiento · ' + h(formatLongDate(date)) + '</p>' +
+    var progress = plan.requiredSets > 0 ?
+      '<div class="tr-hero-progress"><div class="tr-ringbox">' +
+        '<svg class="fx-ring tr-ring" id="tr-ring" viewBox="0 0 44 44" aria-hidden="true" focusable="false" style="--pct:0">' + RING_SVG + '</svg>' +
+        '<span class="tr-ring-num" aria-hidden="true"><b id="tr-ring-count">0</b><span>de ' + snapshot.plannedSets + '</span></span>' +
+      '</div><p class="tr-hero-done"><span class="tr-hero-done-mark" aria-hidden="true">' + CHECK_SVG + '</span>Sesión completada</p></div>' : '';
+    return '<section class="tr-hero fx-glass" aria-labelledby="tr-title"' + reveal_() + '>' +
+      '<div class="tr-hero-top">' +
+        '<div class="tr-hero-copy">' +
+          '<p class="eyebrow"><i></i>Fase · ' + h(phase.label) + '</p>' +
           '<h2 class="tr-title" id="tr-title" tabindex="-1">' + h(day.label) + '</h2>' +
           '<p class="tr-lede">' + h(day.intro) + '</p>' +
-          '<div class="tr-chips">' + headerChips() + '</div>' +
-        '</div>' +
-        '<div class="tr-phase-panel">' +
-          '<label class="tr-field-label" for="tr-phase">Fase de entrenamiento</label>' +
-          '<select class="tr-select" id="tr-phase" aria-describedby="tr-phase-help">' + options + '</select>' +
-          '<p class="tr-small muted" id="tr-phase-help">' + h(phase.manual ? 'Elegida manualmente.' : 'Automática: ' + phase.reason) + ' <a href="#tr-evidence">Criterios</a></p>' +
-        '</div>' +
+        '</div>' + progress +
       '</div>' +
+      '<div class="tr-chips">' + headerChips() + '</div>' +
+      '<div class="tr-phase-panel">' +
+        '<label class="tr-field-label" for="tr-phase">Fase de entrenamiento</label>' +
+        '<select class="tr-select" id="tr-phase" aria-describedby="tr-phase-help">' + options + '</select>' +
+        '<p class="tr-small" id="tr-phase-help">' + h(phase.manual ? 'Elegida manualmente.' : 'Automática: ' + phase.reason) + ' <button type="button" class="tr-link" data-open-evidence>Ver criterios</button></p>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function viewHtml() {
+    var snapshot = summarize();
+    revealCount = 0;
+    var optionalNote = day.optional ? '<p class="tr-optional-note"><strong>Bloque opcional.</strong> Si hoy no te mueves, también está bien: el descanso forma parte del plan.</p>' : '';
+    var hero = heroHtml(snapshot);
+    return '<div class="training" data-training-day="' + h(dayKey) + '">' +
+      hero +
       otherSessionNotice() +
       phaseBannerHtml() +
-      '<div class="tr-layout"><div class="tr-main">' +
+      '<div class="tr-layout">' + asideHtml() + '<div class="tr-main">' +
         warmupHtml() +
-        '<section class="card tr-block" id="tr-work">' +
-          '<div class="tr-block-head"><div><p class="eyebrow">Paso 2</p><h3 id="tr-work-title">Trabajo principal</h3></div><span class="tr-chip" id="tr-work-chip">' + snapshot.doneExercises + ' de ' + snapshot.plannedExercises + ' ejercicios</span></div>' +
-          '<div class="tr-progress-row"><div class="tr-progress" id="tr-progressbar" role="progressbar" aria-label="Series registradas" aria-describedby="tr-progress-text" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + snapshot.pct + '"><span id="tr-progress-fill" style="width:' + snapshot.pct + '%"></span></div>' +
+        '<section class="tr-panel tr-work" id="tr-work" aria-labelledby="tr-work-title"' + reveal_() + '>' +
+          '<div class="tr-block-head"><div><p class="eyebrow"><i></i>Paso 2</p><h3 id="tr-work-title">Trabajo principal</h3></div><span class="tr-chip fx-flat fx-pill" id="tr-work-chip">' + snapshot.doneExercises + ' de ' + snapshot.plannedExercises + ' ejercicios</span></div>' +
+          '<div class="tr-progress-row"><div class="fx-bar tr-bar" id="tr-progressbar" role="progressbar" aria-label="Series registradas" aria-describedby="tr-progress-text" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + snapshot.pct + '"><i id="tr-progress-fill" style="--pct:0"></i></div>' +
             '<p class="tr-small" id="tr-progress-text">' + snapshot.doneSets + ' de ' + snapshot.plannedSets + ' series registradas</p></div>' +
           '<p class="tr-hint">Anota el peso y las repeticiones de cada serie. Se guarda automáticamente en este dispositivo; puedes editar o borrar un valor en cualquier momento.</p>' +
           optionalNote + exerciseListHtml() +
         '</section>' +
-        '<section class="card tr-block">' +
-          '<div class="tr-block-head"><div><p class="eyebrow">Análisis</p><h3 id="tr-summary-title">Tu sesión, con datos</h3></div><span class="tr-chip">Se actualiza al registrar</span></div>' +
+        '<section class="tr-panel" aria-labelledby="tr-summary-title"' + reveal_() + '>' +
+          '<div class="tr-block-head"><div><p class="eyebrow"><i></i>Análisis</p><h3 id="tr-summary-title">Tu sesión, con datos</h3></div><span class="tr-chip fx-flat fx-pill">Se actualiza al registrar</span></div>' +
           '<div id="tr-summary-content">' + summaryContent(snapshot) + '</div><div id="tr-tools">' + toolsHtml() + '</div>' +
         '</section>' +
         closeHtml() +
         finishHtml() +
-        buildEvidenceHtml(h) +
-      '</div>' + asideHtml() + '</div>' +
-      '<p class="tr-save" id="tr-save" role="status" aria-live="polite">Los cambios se guardan automáticamente.</p>' +
+        infoHtml() +
+        '<section class="tr-panel tr-evidence" id="tr-evidence" aria-labelledby="tr-evidence-title"' + reveal_() + '>' +
+          '<div class="tr-block-head"><div><p class="eyebrow"><i></i>Referencias</p><h3 id="tr-evidence-title">Evidencia y criterios</h3></div></div>' +
+          buildEvidenceHtml(h, Boolean(openMap.evidence)) +
+        '</section>' +
+      '</div></div>' +
+      '<p class="tr-save" id="tr-save" aria-live="off">Los cambios se guardan automáticamente.</p>' +
       '<p class="tr-sr" id="tr-announce" role="status" aria-live="polite"></p>' +
       restBarHtml() +
     '</div>';
   }
 
-  function updateSummaryParts(snapshot) {
+  /** Anillo, barra y contador de la sesión; con `initial` la primera pintada anima desde cero. */
+  function paintProgress(snapshot, initial) {
+    var pct = snapshot.plannedSets > 0 ? Math.min(1, snapshot.doneSets / snapshot.plannedSets) : 0;
+    var ringEl = root.querySelector('#tr-ring');
     var fill = root.querySelector('#tr-progress-fill');
-    if (fill) fill.style.width = snapshot.pct + '%';
+    var count = root.querySelector('#tr-ring-count');
+    if (ringEl) ring(ringEl, pct);
+    if (fill) ring(fill, pct);
+    if (count) countUp(count, snapshot.doneSets, { from: shownSets, dur: initial ? 900 : 450 });
+    shownSets = snapshot.doneSets;
+  }
+
+  function celebrateComplete() {
+    var box = root.querySelector('.tr-ringbox');
+    if (box) {
+      pop(box);
+      celebrate(box, { count: 26 });
+    } else {
+      haptic('success');
+    }
+    announce('Sesión completada: has registrado todas las series previstas.');
+  }
+
+  function updateSummaryParts(snapshot, silent, initial) {
+    paintProgress(snapshot, initial);
     var bar = root.querySelector('#tr-progressbar');
     if (bar) bar.setAttribute('aria-valuenow', String(snapshot.pct));
     var progressText = root.querySelector('#tr-progress-text');
@@ -3448,10 +3696,24 @@ export function mount(root, ctx) {
     // El bloque de borrado aparece en cuanto hay algo que borrar, sin cerrar el desplegable si ya estaba.
     var tools = root.querySelector('#tr-tools');
     if (tools && Boolean(tools.firstElementChild) !== hasAnyLogData()) tools.innerHTML = toolsHtml();
+    var nowComplete = snapshot.plannedSets > 0 && snapshot.doneSets >= snapshot.plannedSets;
+    var hero = root.querySelector('.tr-hero');
+    if (hero) hero.classList.toggle('is-complete', nowComplete);
+    if (nowComplete && !complete && !silent) celebrateComplete();
+    complete = nowComplete;
   }
 
-  function updateLive(silent) {
-    updateSummaryParts(summarize());
+  function celebrateRecord(card) {
+    var now = Date.now();
+    var badge = card ? card.querySelector('.tr-pr-badge') : null;
+    if (!badge || now - lastCelebrate < 1500) return;
+    lastCelebrate = now;
+    pop(badge);
+    celebrate(badge, { count: 18 });
+  }
+
+  function updateLive(silent, initial) {
+    updateSummaryParts(summarize(), silent, initial);
     var cards = root.querySelectorAll('.tr-ex');
     for (var i = 0; i < cards.length; i += 1) {
       var card = cards[i];
@@ -3468,7 +3730,8 @@ export function mount(root, ctx) {
           badge.setAttribute('data-sig', markup);
         }
       }
-      trackRecords(item, state, silent);
+      card.classList.toggle('is-complete', state.stats.completeTarget && state.stats.doneCount > 0);
+      if (trackRecords(item, state, silent)) celebrateRecord(card);
       var rows = card.querySelectorAll('.tr-set');
       for (var j = 0; j < rows.length; j += 1) {
         var row = rows[j];
@@ -3481,6 +3744,88 @@ export function mount(root, ctx) {
     }
   }
 
+  /** Serie recién completada: tic dibujado, rebote, vibración y un pulso dorado en la fila. */
+  function celebrateSet(card, index) {
+    var row = card ? card.querySelector('.tr-set[data-set="' + index + '"]') : null;
+    if (!row) return;
+    row.classList.remove('fx-pulse', 'just-done');
+    void row.offsetWidth;
+    row.classList.add('just-done', 'fx-pulse');
+    pop(row.querySelector('.tr-set-check'));
+    haptic('success');
+    setTimeout(function () {
+      row.classList.remove('fx-pulse', 'just-done');
+    }, 1000);
+  }
+
+  /* Demostración: dos fotos que se funden despacio, con pausa al tocar. -------------- */
+  function loadDemo(scope) {
+    var images = scope.querySelectorAll('img[data-src]');
+    for (var i = 0; i < images.length; i += 1) {
+      images[i].src = images[i].getAttribute('data-src');
+      images[i].removeAttribute('data-src');
+    }
+  }
+
+  function setDemoPlaying(figure, playing) {
+    if (!figure) return;
+    figure.setAttribute('data-playing', playing ? 'true' : 'false');
+    var button = figure.querySelector('[data-demo-toggle]');
+    if (!button) return;
+    var name = figure.getAttribute('data-name') || 'el ejercicio';
+    button.textContent = playing ? 'Pausar' : 'Reproducir';
+    button.setAttribute('aria-label', (playing ? 'Pausar' : 'Reproducir') + ' la demostración de ' + name);
+  }
+
+  function showDemoFrame(figure, index) {
+    var images = figure.querySelectorAll('.tr-demo-img');
+    for (var i = 0; i < images.length; i += 1) images[i].classList.toggle('is-on', i === index);
+    var position = figure.querySelector('[data-demo-pos]');
+    if (position) position.textContent = 'Posición ' + (index + 1) + ' de 2';
+    figure.setAttribute('data-frame', String(index));
+  }
+
+  function stepDemo(figure) {
+    if (!figure) return;
+    showDemoFrame(figure, figure.getAttribute('data-frame') === '1' ? 0 : 1);
+  }
+
+  function toggleDemo(figure) {
+    if (!figure) return;
+    setDemoPlaying(figure, figure.getAttribute('data-playing') !== 'true');
+  }
+
+  function tickDemos() {
+    if (disposed || doc.visibilityState === 'hidden') return;
+    var list = root.querySelectorAll('.tr-acc.is-open .tr-demo[data-playing="true"]');
+    for (var i = 0; i < list.length; i += 1) stepDemo(list[i]);
+  }
+
+  function setAccordion(acc, open) {
+    var id = acc.getAttribute('data-acc');
+    var button = acc.querySelector('.tr-acc-btn');
+    acc.classList.toggle('is-open', open);
+    if (button) button.setAttribute('aria-expanded', open ? 'true' : 'false');
+    openMap[id] = open;
+    if (open) loadDemo(acc);
+  }
+
+  /** Las fotos de los desplegables abiertos se piden solo cuando se abren (nada se descarga por adelantado). */
+  function syncOpenPanels() {
+    var open = root.querySelectorAll('.tr-acc.is-open');
+    for (var i = 0; i < open.length; i += 1) loadDemo(open[i]);
+  }
+
+  function openEvidence() {
+    var acc = root.querySelector('.tr-acc[data-acc="evidence"]');
+    if (!acc) return;
+    setAccordion(acc, true);
+    var panel = root.querySelector('#tr-evidence');
+    if (panel && typeof panel.scrollIntoView === 'function') panel.scrollIntoView({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+    var button = acc.querySelector('.tr-acc-btn');
+    if (button) button.focus({ preventScroll: true });
+  }
+
   function render(options) {
     if (disposed) return;
     phase = resolvePhase(training, date);
@@ -3488,44 +3833,130 @@ export function mount(root, ctx) {
     previousByExercise = computePrevious();
     historyCache = {};
     announcedRecords = {};
+    statusTarget = '';
+    shownSets = 0;
     root.innerHTML = viewHtml();
     lastAdvice = adviceHtml();
-    updateLive(true);
+    complete = false;
+    updateLive(true, true);
+    syncOpenPanels();
     paintRest();
+    if (firstPaint) {
+      reveal(root);
+      firstPaint = false;
+    }
     if (options && options.focusPhase) {
       var select = root.querySelector('#tr-phase');
       if (select) select.focus();
     }
   }
 
-  /** Vuelve a pintar solo una tarjeta, conservando los desplegables abiertos y el foco. */
+  /** Crossfade al cambiar de variante: la tarjeta anterior se desvanece sobre la nueva, que aparece. */
+  function crossfade(oldCard, next) {
+    if (reducedMotion() || !oldCard || typeof oldCard.cloneNode !== 'function') return;
+    var ghost = oldCard.cloneNode(true);
+    var withIds = ghost.querySelectorAll('[id]');
+    for (var i = 0; i < withIds.length; i += 1) withIds[i].removeAttribute('id');
+    var inputs = ghost.querySelectorAll('input, button, textarea, select');
+    for (var k = 0; k < inputs.length; k += 1) {
+      inputs[k].setAttribute('tabindex', '-1');
+      inputs[k].removeAttribute('name');
+    }
+    ghost.removeAttribute('id');
+    ghost.removeAttribute('data-ex');
+    ghost.removeAttribute('data-reveal');
+    ghost.setAttribute('aria-hidden', 'true');
+    ghost.className = 'tr-ghost';
+    next.classList.add('is-swapping');
+    next.appendChild(ghost);
+    setTimeout(function () {
+      if (ghost.parentNode) ghost.parentNode.removeChild(ghost);
+      next.classList.remove('is-swapping');
+    }, 460);
+  }
+
+  /** Vuelve a pintar solo una tarjeta; los desplegables abiertos se recuerdan en openMap. */
   function renderCard(exerciseId, focusKey) {
     var item = plan.byId[exerciseId];
     var card = root.querySelector('.tr-ex[data-ex="' + exerciseId + '"]');
     if (!item || !card || !card.parentNode) return;
-    var openFlags = [];
-    var details = card.querySelectorAll('details');
-    for (var i = 0; i < details.length; i += 1) openFlags.push(details[i].open);
     var holder = doc.createElement('div');
     holder.innerHTML = exerciseHtml(item);
     var next = holder.firstElementChild;
     if (!next) return;
-    var nextDetails = next.querySelectorAll('details');
-    for (var j = 0; j < nextDetails.length; j += 1) nextDetails[j].open = Boolean(openFlags[j]);
     card.parentNode.replaceChild(next, card);
+    loadOpenIn(next);
+    crossfade(card, next);
     if (focusKey) {
       var radio = next.querySelector('input[data-variant-choice]:checked');
-      if (radio) radio.focus();
+      if (radio) radio.focus({ preventScroll: true });
     }
   }
 
-  function parseEntryValue(raw, field) {
-    var text = String(raw).trim();
-    if (!text) return null;
-    var value = Number(text.split(',').join('.'));
-    if (!isFinite(value) || value < 0) return null;
-    if (field === 'reps') return Math.round(value);
-    return Math.round(value * 100) / 100;
+  function loadOpenIn(scope) {
+    var open = scope.querySelectorAll('.tr-acc.is-open');
+    for (var i = 0; i < open.length; i += 1) loadDemo(open[i]);
+  }
+
+  /** Añade o quita un id de aria-describedby sin tocar el resto (la referencia «Antes: …»). */
+  function toggleDescribedBy(input, id, on) {
+    var ids = (input.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+    var at = ids.indexOf(id);
+    if (on && at === -1) ids.push(id);
+    if (!on && at !== -1) ids.splice(at, 1);
+    if (ids.length) input.setAttribute('aria-describedby', ids.join(' '));
+    else input.removeAttribute('aria-describedby');
+  }
+
+  /**
+   * Error de un campo de serie: aria-invalid y un mensaje enlazado con aria-describedby;
+   * si el mensaje es nuevo, también se anuncia con lo que quedó guardado. Sin mensaje, se retira.
+   */
+  function setFieldError(input, message, savedText) {
+    var row = input.closest('.tr-set');
+    var errorId = input.id + '-error';
+    var error = row ? row.querySelector('[data-set-error="' + input.id + '"]') : null;
+    if (!message) {
+      if (input.getAttribute('aria-invalid') !== null) input.removeAttribute('aria-invalid');
+      toggleDescribedBy(input, errorId, false);
+      if (error && error.parentNode) error.parentNode.removeChild(error);
+      return;
+    }
+    if (!row) return;
+    var isNew = !error;
+    if (isNew) {
+      error = doc.createElement('p');
+      error.className = 'field-error tr-set-error';
+      error.id = errorId;
+      error.setAttribute('data-set-error', input.id);
+      // Bajo los campos y antes de «Antes: …»; el del peso va antes que el de las repeticiones.
+      var anchor = (input.getAttribute('data-field') === 'weight' && row.querySelector('.tr-set-error')) || row.querySelector('.tr-prev');
+      row.insertBefore(error, anchor || null);
+    }
+    var changed = isNew || error.textContent !== message;
+    error.textContent = message;
+    input.setAttribute('aria-invalid', 'true');
+    toggleDescribedBy(input, errorId, true);
+    if (changed) announce(message + ' ' + savedText);
+  }
+
+  /** Ejercicio efectivo (con la variante de la tarjeta) para conocer la unidad y los límites. */
+  function cardExercise(card) {
+    var item = plan.byId[card.getAttribute('data-ex')];
+    return item ? asVariant(item.exercise, card.getAttribute('data-variant') || BASE_VARIANT) : null;
+  }
+
+  /** Al salir de un campo con texto que no es un número («5-»), se muestra lo guardado y el porqué. */
+  function settleBadInput(input) {
+    var card = input.closest('.tr-ex');
+    if (!card) return;
+    var field = input.getAttribute('data-field');
+    var key = card.getAttribute('data-variant') || BASE_VARIANT;
+    var sets = getVariantSets(getExerciseLog(training, date, card.getAttribute('data-ex')), key);
+    var set = sets[Number(input.getAttribute('data-set'))];
+    var saved = set ? numberOrNull(set[field]) : null;
+    input.value = inputNumber(saved);
+    setFieldError(input, setEntryMessage(cardExercise(card), field, 'range'), setEntrySavedText(field, saved));
   }
 
   function setIsDone(exerciseId, key, index) {
@@ -3541,7 +3972,12 @@ export function mount(root, ctx) {
     entry.updatedAt = new Date().toISOString();
     dirty = true;
     refreshClose();
+    setStatusTarget('#tr-close-save');
     queueSave();
+  }
+
+  function cardSelector(card) {
+    return '.tr-ex[data-ex="' + card.getAttribute('data-ex') + '"] .tr-ex-save';
   }
 
   function handleInput(event) {
@@ -3559,15 +3995,30 @@ export function mount(root, ctx) {
     var key = card.getAttribute('data-variant') || BASE_VARIANT;
     var setIndex = Number(input.getAttribute('data-set'));
     if (!exerciseId || !isFinite(setIndex) || setIndex < 0) return;
-    var value = parseEntryValue(input.value, field);
-    if (field === 'weight' && value !== null && value > 999) value = 999;
-    if (field === 'reps' && value !== null && value > 9999) value = 9999;
+    // A medio escribir («82.», «1e») todavía no hay número: se conserva lo guardado y se espera.
+    if (input.validity && input.validity.badInput) return;
+    var exercise = cardExercise(card);
+    var parsed = parseSetEntry(input.value, field, setFieldMax(exercise, field));
+    var value = parsed.value;
+    if (parsed.exact) {
+      setFieldError(input, '');
+    } else {
+      // Lo escrito no se puede guardar tal cual: el campo pasa a mostrar lo guardado y se explica el límite.
+      input.value = inputNumber(value);
+      setFieldError(input, setEntryMessage(exercise, field, parsed.reason), setEntrySavedText(field, value));
+    }
     var wasDone = setIsDone(exerciseId, key, setIndex);
     writeSet(training, date, dayKey, exerciseId, key, setIndex, field === 'weight' ? value : undefined, field === 'reps' ? value : undefined);
     dirty = true;
     updateLive();
+    setStatusTarget(cardSelector(card));
     queueSave();
-    if (field === 'reps' && !wasDone && setIsDone(exerciseId, key, setIndex)) maybeStartRest(exerciseId);
+    if (field === 'reps' && !wasDone && setIsDone(exerciseId, key, setIndex)) {
+      celebrateSet(card, setIndex);
+      // con la última serie del plan registrada ya no hay nada que esperar: se celebra y no se arranca el descanso
+      if (complete) hideRest();
+      else maybeStartRest(exerciseId);
+    }
   }
 
   function handleVariantChange(input) {
@@ -3582,6 +4033,7 @@ export function mount(root, ctx) {
     // Se cambia solo la elección: las series ya anotadas en cualquier variante se conservan.
     writeVariant(training, date, dayKey, exerciseId, key);
     previousByExercise[exerciseId] = previousFor(item, key);
+    setStatusTarget('.tr-ex[data-ex="' + exerciseId + '"] .tr-ex-save');
     renderCard(exerciseId, key);
     updateLive(true);
     announce('Ejercicio elegido: ' + findVariant(item.exercise, key).name + '.');
@@ -3597,6 +4049,7 @@ export function mount(root, ctx) {
     entry.updatedAt = new Date().toISOString();
     dirty = true;
     refreshClose();
+    setStatusTarget('#tr-close-save');
     persist();
   }
 
@@ -3614,6 +4067,7 @@ export function mount(root, ctx) {
     if (select.id === 'tr-rest-sound') {
       training.settings.restSound = Boolean(select.checked);
       dirty = true;
+      setStatusTarget('');
       persist();
       return;
     }
@@ -3625,14 +4079,88 @@ export function mount(root, ctx) {
     persist();
   }
 
+  /** Borrar el día: diálogo accesible y, después, el foco vuelve al título (el botón pulsado deja de existir). */
+  function resetDay() {
+    var message = '<p>Se borrarán las series, las variantes elegidas, el esfuerzo percibido y las notas de esta fecha. El resto del historial se mantiene.</p><p>Esta acción no se puede deshacer.</p>';
+    openDialog({
+      title: 'Borrar el registro de este día',
+      body: message,
+      actions: [
+        { value: 'cancel', label: 'Cancelar', kind: 'ghost', autofocus: true },
+        { value: 'confirm', label: 'Borrar registro', kind: 'danger' }
+      ]
+    }).then(function (answer) {
+      if (answer !== 'confirm' || disposed) return;
+      delete training.logs[date];
+      dirty = true;
+      hideRest();
+      render();
+      persist();
+      setStatus('Registro de este día borrado.');
+      announce('Registro de este día borrado.');
+      var title = root.querySelector('#tr-title');
+      if (title) title.focus();
+    });
+  }
+
+  /** «Terminar sesión»: guarda al instante, recoge el cronómetro y resume lo registrado. */
+  function finishSession() {
+    setStatusTarget('#tr-close-save');
+    dirty = true;
+    persist();
+    hideRest();
+    var snapshot = summarize();
+    var done = snapshot.plannedSets > 0 && snapshot.doneSets >= snapshot.plannedSets;
+    var text;
+    if (done) text = 'Sesión guardada. Has registrado todas las series previstas: buen trabajo.';
+    else if (snapshot.doneSets === 0 && snapshot.accessorySets === 0) text = 'Todavía no hay series registradas. Puedes volver cuando quieras.';
+    else text = 'Sesión guardada: ' + snapshot.doneSets + ' de ' + snapshot.plannedSets + ' series previstas registradas.';
+    var note = root.querySelector('#tr-finish-note');
+    if (note) note.textContent = text;
+    announce(text);
+    if (done) {
+      var button = root.querySelector('[data-finish]');
+      pop(button);
+      celebrate(button, { count: 22 });
+    }
+  }
+
   function handleClick(event) {
     var target = event.target;
     if (!target || !target.closest) return;
+    var tap = target.closest('[data-demo-tap]');
+    if (tap && !target.closest('button')) {
+      toggleDemo(tap.closest('.tr-demo'));
+      return;
+    }
     var button = target.closest('button');
     if (!button) return;
+    if (button.classList.contains('tr-acc-btn')) {
+      var acc = button.closest('.tr-acc');
+      if (acc) setAccordion(acc, !acc.classList.contains('is-open'));
+      return;
+    }
+    if (button.hasAttribute('data-demo-toggle')) {
+      toggleDemo(button.closest('.tr-demo'));
+      return;
+    }
+    if (button.hasAttribute('data-demo-step')) {
+      var figure = button.closest('.tr-demo');
+      setDemoPlaying(figure, false);
+      stepDemo(figure);
+      return;
+    }
+    if (button.hasAttribute('data-open-evidence')) {
+      openEvidence();
+      return;
+    }
+    if (button.hasAttribute('data-finish')) {
+      finishSession();
+      return;
+    }
     if (button.hasAttribute('data-rest')) {
       var action = button.getAttribute('data-rest');
-      if (action === 'skip') hideRest();
+      if (action === 'skip') skipRest();
       else adjustRest(Number(action) || 0);
       return;
     }
@@ -3643,14 +4171,7 @@ export function mount(root, ctx) {
       return;
     }
     if (button.hasAttribute('data-reset')) {
-      var message = '¿Borrar los registros de este día (series, variantes elegidas, esfuerzo percibido y notas)? Esta acción no se puede deshacer.';
-      if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(message)) return;
-      delete training.logs[date];
-      dirty = true;
-      hideRest();
-      render();
-      persist();
-      setStatus('Registro de este día borrado.');
+      resetDay();
       return;
     }
     if (!button.hasAttribute('data-use')) return;
@@ -3670,12 +4191,22 @@ export function mount(root, ctx) {
     writeSet(training, date, dayKey, exerciseId, key, index, weight, reps);
     var weightInput = card.querySelector('input[data-field="weight"][data-set="' + index + '"]');
     var repsInput = card.querySelector('input[data-field="reps"][data-set="' + index + '"]');
-    if (weightInput) weightInput.value = inputNumber(weight);
-    if (repsInput) repsInput.value = inputNumber(reps);
+    if (weightInput) {
+      weightInput.value = inputNumber(weight);
+      setFieldError(weightInput, '');
+    }
+    if (repsInput) {
+      repsInput.value = inputNumber(reps);
+      setFieldError(repsInput, '');
+    }
     dirty = true;
     updateLive();
+    setStatusTarget(cardSelector(card));
     queueSave();
-    if (!wasDone) maybeStartRest(exerciseId);
+    if (!wasDone) {
+      celebrateSet(card, index);
+      maybeStartRest(exerciseId);
+    }
   }
 
   function isSetField(target) {
@@ -3694,7 +4225,24 @@ export function mount(root, ctx) {
 
   function handleFocusOut(event) {
     var target = event.target;
+    if (isSetField(target) && target.validity && target.validity.badInput) settleBadInput(target);
     if (isSetField(target) || (target && target.id === 'tr-notes')) flushSave();
+  }
+
+  /** Una foto que no carga (sin red o ausente) no deja un hueco roto: la demostración se oculta. */
+  function handleMediaError(event) {
+    var target = event.target;
+    if (!target || target.tagName !== 'IMG' || !target.closest) return;
+    var figure = target.closest('.tr-demo');
+    if (figure) figure.hidden = true;
+  }
+
+  function handleMediaLoad(event) {
+    var target = event.target;
+    if (!target || target.tagName !== 'IMG' || !target.closest) return;
+    target.classList.add('is-loaded');
+    var frame = target.closest('.tr-demo-frame');
+    if (frame) frame.classList.add('is-loaded');
   }
 
   function handleVisibility() {
@@ -3714,6 +4262,10 @@ export function mount(root, ctx) {
     saveImmediately();
     disposed = true;
     stopRestTimers();
+    if (demoTimer) {
+      clearInterval(demoTimer);
+      demoTimer = null;
+    }
     if (announceTimer) {
       clearTimeout(announceTimer);
       announceTimer = null;
@@ -3736,7 +4288,7 @@ export function mount(root, ctx) {
   };
 
   if (!day) {
-    root.innerHTML = '<div class="training"><div class="card tr-block"><p class="eyebrow">Entrenamiento</p><h2 class="tr-title" id="tr-title" tabindex="-1">Día no reconocido</h2><p class="muted">No hay una rutina para el día indicado. Usa uno de los días del plan.</p></div></div>';
+    root.innerHTML = '<div class="training"><section class="tr-panel"><p class="eyebrow"><i></i>Entrenamiento</p><h2 class="tr-title" id="tr-title" tabindex="-1">Día no reconocido</h2><p>No hay una rutina para el día indicado. Usa uno de los días del plan.</p></section></div>';
     mountedRoots.set(root, api);
     return api;
   }
@@ -3747,8 +4299,12 @@ export function mount(root, ctx) {
   root.addEventListener('keydown', handleKeydown, listenerOptions);
   root.addEventListener('pointerdown', unlockAudio, listenerOptions);
   root.addEventListener('focusout', handleFocusOut, listenerOptions);
+  // error y load no burbujean: se escuchan en la fase de captura.
+  root.addEventListener('error', handleMediaError, captureOptions);
+  root.addEventListener('load', handleMediaLoad, captureOptions);
   if (typeof window !== 'undefined') window.addEventListener('pagehide', saveImmediately, listenerOptions);
   if (doc.addEventListener) doc.addEventListener('visibilitychange', handleVisibility, listenerOptions);
+  demoTimer = setInterval(tickDemos, 2800);
 
   render();
   mountedRoots.set(root, api);
@@ -3804,10 +4360,25 @@ export var __testing = {
   mentionsPain: mentionsPain,
   closeAdvice: closeAdvice,
   restRemainingSeconds: restRemainingSeconds,
+  restFraction: restFraction,
+  shiftRest: shiftRest,
   formatClock: formatClock,
+  summarizeEntry: summarizeEntry,
+  unitInline: unitInline,
+  exerciseStats: exerciseStats,
+  progressionMessage: progressionMessage,
+  computeRecords: computeRecords,
+  returnLoad: returnLoad,
+  coachTips: coachTips,
   mondayOf: mondayOf,
   addDays: addDays,
   asVariant: asVariant,
   buildVariants: buildVariants,
+  setFieldMax: setFieldMax,
+  parseSetEntry: parseSetEntry,
+  setEntryMessage: setEntryMessage,
+  setEntrySavedText: setEntrySavedText,
+  workText: workText,
+  exerciseFeedbackHtml: exerciseFeedbackHtml,
   NOTES_MAX: NOTES_MAX
 };

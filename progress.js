@@ -3,7 +3,8 @@
  * Los gráficos se dibujan con el ancho real de cada tarjeta (fillCharts). */
 import { days, sessions, weekday, monday, shift, asDate } from "./planner.js";
 import { esc, num, kg as fmtKg, shortDate, fullDate, longDate } from "./format.js";
-import { heading, safe, weekCard } from "./ui.js";
+import { btnClass, countHTML, emptyState, heading, ratio, ringHTML, safe, weekCard } from "./ui.js";
+import { confirmButton } from "./shell.js";
 import { barChart, chartWithTable, dataTable, lineChart } from "./charts.js";
 import { recordWeight, removeWeight, weightEntries, weightSummary, weightWarning } from "./body.js";
 import {
@@ -20,23 +21,75 @@ import {
 import { FIELD_RANGES, autoClear, describedBy, errorSlot, parseFieldMark, showErrors } from "./forms.js";
 import { icon } from "./icons.js";
 
-let builders = new Map(); // id -> (width, height) => svg
+let builders = new Map(); // id -> (width, height, { fontSize }) => svg
+let chartFont = 13; // px reales del texto de los gráficos (crece con «Tamaño del texto»)
 
 const slot = (id, build) => {
   builders.set(id, build);
   return `<div class="chart-slot" data-slot="${id}"></div>`;
 };
-const empty = (title, text) => `<div class="empty"><b>${esc(title)}</b><p>${esc(text)}</p></div>`;
+const empty = (title, text) => emptyState(title, text);
+const card = (id, inner, extra = "") => `<section class="card fx-glass ${extra}" aria-labelledby="${id}" data-reveal>${inner}</section>`;
 const dm = (d) => `${asDate(d).getDate()}/${asDate(d).getMonth() + 1}`;
 
-/** Dibuja cada gráfico con el ancho que tiene su hueco (se repite al cambiar el tamaño). */
-export function fillCharts(root) {
+/**
+ * Dibuja cada gráfico con el ancho que tiene su hueco (se repite al cambiar el tamaño).
+ * Con `enter` la línea se dibuja y las barras crecen al entrar en pantalla (una sola vez).
+ */
+export function fillCharts(root, { enter = false } = {}) {
   root.querySelectorAll(".chart-slot[data-slot]").forEach((el) => {
     const build = builders.get(el.dataset.slot);
     if (!build) return;
-    const width = Math.max(260, Math.min(960, Math.floor(el.clientWidth) || 640));
-    el.innerHTML = build(width, width < 420 ? 200 : 230);
+    const width = Math.max(240, Math.min(960, Math.floor(el.clientWidth) || 640));
+    const draw = () => (el.innerHTML = build(width, width < 420 ? 200 : 230, { fontSize: chartFont }));
+    draw();
+    // Las etiquetas se colocan según el tamaño real del texto: si la hoja de estilos
+    // lo ha cambiado (p. ej. «Texto muy grande»), se vuelve a dibujar con la medida buena.
+    const text = el.querySelector("text.chart-text");
+    const fs = text ? parseFloat(getComputedStyle(text).fontSize) : NaN;
+    if (Number.isFinite(fs) && fs > 0 && Math.abs(fs - chartFont) > 0.25) {
+      chartFont = fs;
+      draw();
+    }
+    if (!enter) return;
+    const svg = el.querySelector("svg");
+    if (!svg) return;
+    if (typeof IntersectionObserver !== "function") return svg.classList.add("chart-enter");
+    svg.style.visibility = "hidden";
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        io.disconnect();
+        svg.style.visibility = "";
+        svg.classList.add("chart-enter");
+      },
+      { threshold: 0.25 },
+    );
+    io.observe(svg);
+    setTimeout(() => {
+      io.disconnect();
+      svg.style.visibility = "";
+    }, 4000);
   });
+}
+
+/** Resumen de la semana con anillo y contadores. */
+function statsStrip(app) {
+  const res = trainingWeeks(app.modules.gym, app.state, app.date, 1);
+  const week = res.items.at(-1) || { sets: 0, sessions: 0 };
+  const start = monday(app.date);
+  const planned = Array.from({ length: 7 }, (_, i) => app.dayFor(shift(start, i))).filter((d) => ["strength", "core", "activation"].includes(d)).length;
+  const goal = Math.max(planned, week.sessions);
+  const entries = weightEntries(app.state).filter((e) => e.date <= app.date);
+  const last = entries.at(-1);
+  return (
+    `<section class="stats" aria-label="Resumen de la semana">` +
+    `<div class="card fx-glass stat" data-reveal><div class="ringbox">${ringHTML("p-sessions", ratio(week.sessions, goal))}<span aria-hidden="true">${countHTML("p-sessions", week.sessions)}</span></div>` +
+    `<span><b class="sr-only">${week.sessions} de ${goal}</b><small>Sesiones esta semana</small><small aria-hidden="true">de ${goal} previstas</small></span></div>` +
+    `<div class="card fx-glass stat" data-reveal><span>${countHTML("p-sets", week.sets)}<small>Series esta semana</small></span></div>` +
+    `<div class="card fx-glass stat" data-reveal><span>${last ? countHTML("p-weight", last.kg, { decimals: 1, suffix: " kg" }) : "<b>—</b>"}<small>${last ? "Último peso · " + esc(shortDate(last.date)) : "Sin pesajes"}</small></span></div>` +
+    `</section>`
+  );
 }
 
 function historyCard(app) {
@@ -47,13 +100,13 @@ function historyCard(app) {
       const t = safe(() => app.modules.gym.trainingSummary(c), { sets: 0 });
       const name = days[weekday(d)];
       return (
-        `<div><span><b>${name}</b><small>${esc(sessions[c.day][0])}</small></span>` +
+        `<div${d === app.date ? ' class="is-selected"' : ""}><span><b>${name}</b><small>${esc(sessions[c.day][0])}</small></span>` +
         `<button type="button" data-history="training" data-d="${d}" aria-label="Ver el entrenamiento del ${name.toLowerCase()}: ${t.sets} ${t.sets === 1 ? "serie" : "series"}">${t.sets} ${t.sets === 1 ? "serie" : "series"}</button>` +
         `<button type="button" data-history="nutrition" data-d="${d}" aria-label="Ver la alimentación del ${name.toLowerCase()}: ${Math.round(n.kcal || 0)} kilocalorías">${Math.round(n.kcal || 0)} kcal</button></div>`
       );
     })
     .join("");
-  return `<section class="card" aria-labelledby="history-title"><h2 id="history-title">Historial semanal</h2><div class="history">${rows}</div></section>`;
+  return card("history-title", `<h2 id="history-title">Historial semanal</h2><div class="history">${rows}</div>`);
 }
 
 function weightCard(app) {
@@ -68,8 +121,9 @@ function weightCard(app) {
     body =
       `<p class="chart-summary">${esc(summary)}</p>` +
       chartWithTable({
-        svg: slot("weight", (w, h) =>
+        svg: slot("weight", (w, h, opts) =>
           lineChart({
+            ...opts,
             points: shown.map((e) => ({ x: e.date, y: e.kg })),
             width: w,
             height: h,
@@ -95,12 +149,12 @@ function weightCard(app) {
         .join("")}</ul>`;
   }
   return (
-    `<section class="card" aria-labelledby="weight-title"><h2 id="weight-title" tabindex="-1">Peso corporal</h2>` +
+    `<section class="card fx-glass" aria-labelledby="weight-title" data-reveal><h2 id="weight-title" tabindex="-1">Peso corporal</h2>` +
     `<form id="weight" class="inlineform" novalidate><div class="field"><label for="weight-kg">Peso (kg)</label>` +
     `<input id="weight-kg" name="kg" type="text" inputmode="decimal" autocomplete="off" required ${describedBy("weight", "kg", "weight-kg-hint")}>` +
     `<span class="hint" id="weight-kg-hint">Entre 30 y 250, por ejemplo 71,5</span>${errorSlot("weight", "kg")}</div>` +
     `<div class="field"><label for="weight-note">Nota (opcional)</label><input id="weight-note" name="note" maxlength="120" autocomplete="off" ${describedBy("weight", "note")}>${errorSlot("weight", "note")}</div>` +
-    `<button class="btn" type="submit">Guardar peso</button>${errorSlot("weight", "date")}</form>` +
+    `<button class="${btnClass("btn")}" type="submit">Guardar peso</button>${errorSlot("weight", "date")}</form>` +
     `<p class="hint">Se guardará para el ${esc(longDate(app.date))}. Cambia la fecha arriba para registrar otro día.</p>` +
     (warning ? `<div class="callout" role="note"><b>Cambio rápido de peso</b><p>${esc(warning.text)}</p></div>` : "") +
     body +
@@ -126,8 +180,9 @@ function volumeCard(app) {
     body =
       `<p class="chart-summary">${esc(summary)}</p>` +
       chartWithTable({
-        svg: slot("volume", (w, h) =>
+        svg: slot("volume", (w, h, opts) =>
           barChart({
+            ...opts,
             bars: res.items.map((x) => ({ label: dm(x.weekStart), value: x[metric] })),
             width: w,
             height: h,
@@ -144,7 +199,7 @@ function volumeCard(app) {
       }) +
       `<p class="hint">${useKg ? "Volumen = series × repeticiones × carga. Compara semanas entre sí, no ejercicios distintos." : "Todavía no hay cargas en kilos: se muestran las series."}</p>`;
   }
-  return `<section class="card" aria-labelledby="volume-title"><h2 id="volume-title">Volumen de entrenamiento</h2><p class="muted">Últimas 8 semanas, de la más antigua a la más reciente.</p>${body}</section>`;
+  return card("volume-title", `<h2 id="volume-title">Volumen de entrenamiento</h2><p class="muted">Últimas 8 semanas, de la más antigua a la más reciente.</p>${body}`);
 }
 
 function nutritionCard(app) {
@@ -163,8 +218,9 @@ function nutritionCard(app) {
       const summary = nutritionSummaryText(res.items, key, title, unit);
       return (
         `<h3 class="listtitle">${title}</h3><p class="chart-summary">${esc(summary)}</p>` +
-        slot(id, (w, h) =>
+        slot(id, (w, h, opts) =>
           barChart({
+            ...opts,
             bars: res.items.map((d) => ({ label: dm(d.date), value: d.logged ? d[key] : null, target: d.targets[key] ?? undefined })),
             width: w,
             height: h,
@@ -192,7 +248,7 @@ function nutritionCard(app) {
         ]),
       })}</details>`;
   }
-  return `<section class="card" aria-labelledby="nutri-title"><h2 id="nutri-title">Alimentación frente a objetivo</h2><p class="muted">Últimos 14 días hasta la fecha seleccionada. Los objetivos son orientativos.</p>${body}</section>`;
+  return card("nutri-title", `<h2 id="nutri-title">Alimentación frente a objetivo</h2><p class="muted">Últimos 14 días hasta la fecha seleccionada. Los objetivos son orientativos.</p>${body}`);
 }
 
 function fieldCard(app) {
@@ -209,8 +265,9 @@ function fieldCard(app) {
       const chart =
         series.length > 1
           ? chartWithTable({
-              svg: slot("field-" + test, (w, h) =>
+              svg: slot("field-" + test, (w, h, opts) =>
                 lineChart({
+                  ...opts,
                   points: series.map((p) => ({ x: p.date, y: p.value })),
                   width: w,
                   height: Math.min(h, 200),
@@ -233,12 +290,12 @@ function fieldCard(app) {
     })
     .join("");
   return (
-    `<section class="card" aria-labelledby="field-title"><h2 id="field-title">Rendimiento en el campo</h2>` +
+    `<section class="card fx-glass" aria-labelledby="field-title" data-reveal><h2 id="field-title">Rendimiento en el campo</h2>` +
     `<p class="muted">Compara tus marcas usando la misma superficie, calentamiento y método de medición. Una mejora no demuestra por sí sola que el gimnasio la haya causado.</p>` +
     `<form id="fieldtest" class="inlineform" novalidate><div class="field"><label for="field-test">Prueba</label><select id="field-test" name="test">${options}</select></div>` +
     `<div class="field"><label for="field-mark">Marca</label><input id="field-mark" name="mark" type="text" inputmode="decimal" autocomplete="off" required ${describedBy("fieldtest", "mark", "field-mark-hint")}>` +
     `<span class="hint" id="field-mark-hint">Sprint de ${FIELD_RANGES.sprint.min} a ${FIELD_RANGES.sprint.max} s; salto de ${FIELD_RANGES.jump.min} a ${FIELD_RANGES.jump.max} cm</span>${errorSlot("fieldtest", "mark")}</div>` +
-    `<button class="btn" type="submit">Guardar marca</button></form>` +
+    `<button class="${btnClass("btn")}" type="submit">Guardar marca</button></form>` +
     `<p class="hint">Se guardará para el ${esc(longDate(app.date))}.</p>` +
     (blocks || empty("Aún no hay marcas", "Guarda tu primera marca de sprint o salto y repite la prueba cada pocas semanas.")) +
     `</section>`
@@ -259,13 +316,14 @@ function recordsCard(app) {
         "Todavía no hay récords",
         res.available ? "Aparecerán cuando registres cargas y repeticiones en tus sesiones." : "La lista de récords no está disponible en esta versión.",
       );
-  return `<section class="card" aria-labelledby="records-title"><h2 id="records-title">Récords personales</h2>${body}</section>`;
+  return card("records-title", `<h2 id="records-title">Récords personales</h2>${body}`);
 }
 
 export function progressHTML(app) {
   builders = new Map();
   return (
     heading("Progreso", "Tus registros y tendencias hasta la fecha seleccionada.") +
+    statsStrip(app) +
     weekCard(app) +
     historyCard(app) +
     weightCard(app) +
@@ -276,8 +334,8 @@ export function progressHTML(app) {
   );
 }
 
-export function bindProgress(root, app) {
-  fillCharts(root);
+export function bindProgress(root, app, { enter = false } = {}) {
+  fillCharts(root, { enter });
   const weight = root.querySelector("#weight");
   if (weight) {
     autoClear(weight);
@@ -287,8 +345,9 @@ export function bindProgress(root, app) {
       const result = recordWeight(app.state, { date: app.date, kg: f.get("kg"), note: f.get("note") }, app.today);
       if (!result.ok) return showErrors(weight, { [result.field]: result.error });
       if (!app.save()) return;
-      app.notice(`Peso guardado: ${fmtKg(result.kg)}.${result.profileUpdated ? " Se ha actualizado el peso de tu perfil." : ""}`);
       app.render({ focus: "#weight-kg" });
+      app.notice(`Peso guardado: ${fmtKg(result.kg)}.${result.profileUpdated ? " Se ha actualizado el peso de tu perfil." : ""}`, { kind: "success" });
+      confirmButton(root.querySelector('#weight [type="submit"]'));
     });
   }
   const field = root.querySelector("#fieldtest");
@@ -302,8 +361,9 @@ export function bindProgress(root, app) {
       const tests = (app.state.fieldTests ||= {});
       (tests[app.date] ||= {})[parsed.value.test] = parsed.value.mark;
       if (!app.save()) return;
-      app.notice("Marca guardada para la fecha seleccionada.");
       app.render({ focus: "#field-mark" });
+      app.notice("Marca guardada para la fecha seleccionada.", { kind: "success" });
+      confirmButton(root.querySelector('#fieldtest [type="submit"]'));
     });
   }
   root.addEventListener(
@@ -314,7 +374,7 @@ export function bindProgress(root, app) {
       const date = del.dataset.weightDel;
       const result = removeWeight(app.state, date);
       if (!result.ok || !app.save()) return;
-      app.notice(`Peso del ${fullDate(date)} borrado.${result.profileUpdated ? " Tu perfil vuelve al pesaje anterior." : ""}`);
+      app.notice(`Peso del ${fullDate(date)} borrado.${result.profileUpdated ? " Tu perfil vuelve al pesaje anterior." : ""}`, { kind: "success" });
       app.render({ focus: "#weight-title" });
     },
     { signal: app.signal },

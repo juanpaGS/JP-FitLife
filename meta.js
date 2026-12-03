@@ -1,10 +1,12 @@
 /* meta.js — primeros pasos y recordatorio de copia de seguridad (lógica pura).
  *
  * Estado: state.meta = { lastExport?: ISO, snoozeBackup?: 'YYYY-MM-DD',
- *                        setup?: { profile?, week?, dismissed? } }
+ *                        setup?: { profile?, week?, dismissed? },
+ *                        tourDone?: boolean,
+ *                        ui?: { text?: 'normal'|'large'|'xlarge', contrast?: boolean, motion?: 'system'|'reduced' } }
  */
 import { dateKey } from "./planner.js";
-import { isDateKey } from "./state.js";
+import { isDateKey, validUi } from "./state.js";
 
 export const BACKUP_AFTER_DAYS = 14;
 export const SNOOZE_DAYS = 7;
@@ -92,4 +94,34 @@ export const showSetup = (state) => {
 };
 export function markSetup(state, key) {
   ((state.meta ||= {}).setup ||= {})[key] = true;
+}
+
+/* --------------------------- recorrido guiado --------------------------- */
+/** ¿Hay que ofrecer el recorrido? Solo la primera vez (o hasta que se complete u omita). */
+export const shouldShowTour = (state) => state?.meta?.tourDone !== true;
+export function markTourDone(state, done = true) {
+  (state.meta ||= {}).tourDone = Boolean(done);
+}
+
+/* ------------------------ preferencias de lectura ------------------------ */
+export const UI_DEFAULTS = Object.freeze({ text: "normal", contrast: false, motion: "system" });
+/** Preferencias efectivas (con valores por defecto si faltan o no son válidas). */
+export function uiPrefs(state) {
+  const ui = state?.meta?.ui;
+  return validUi(ui) ? { ...UI_DEFAULTS, ...ui } : { ...UI_DEFAULTS };
+}
+/** Guarda una preferencia validada; devuelve false si el valor no es válido. */
+export function setUiPref(state, key, value) {
+  const next = { ...uiPrefs(state), [key]: value };
+  if (!validUi(next)) return false;
+  (state.meta ||= {}).ui = next;
+  return true;
+}
+/** Atributos de <html> que corresponden a unas preferencias (los aplica el arranque y Mi perfil). */
+export function uiAttributes(prefs) {
+  return {
+    "data-text": prefs.text === "normal" ? null : prefs.text,
+    "data-contrast": prefs.contrast ? "high" : null,
+    "data-motion": prefs.motion === "reduced" ? "reduced" : null,
+  };
 }

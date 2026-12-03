@@ -1,0 +1,943 @@
+/* FitLife — sistema de diseño «Fluid Glass» (paleta violeta y oro).
+ *
+ * Fuente única de verdad: colores, vidrio, radios, movimiento y utilidades.
+ * Se carga la última, así que sus :root sustituyen a los tokens antiguos y los
+ * módulos (que leen --primary, --card, --border…) cambian de piel sin tocarlos.
+ *
+ * Paleta base (dada por el usuario):
+ *   #24003D  violeta noche   ·  #4A0A7A  violeta profundo  ·  #6F1BC5  violeta vivo
+ *   #D2B55B  oro             ·  #FFF4D6  crema
+ *
+ * Reglas de contraste medidas (WCAG, sobre el peor fondo de vidrio; base del vidrio al 80 %: crema 10:1, muted 9:1, oro-texto 9:1):
+ *   - Texto normal: --ink, --muted, --gold-text (E6D08A), --violet-text.
+ *   - #D2B55B y #8F4FE6 NO valen como texto pequeño sobre zonas luminosas:
+ *     úsalos para rellenos, bordes, iconos grandes y gráficos.
+ *   - Texto sobre relleno oro: --on-gold (#24003D), 9:1.
+ *
+ * Normas de uso del vidrio:
+ *   - .fx-glass lleva blur: úsalo en superficies grandes y poco numerosas
+ *     (tarjetas, barras, hojas). Dentro de un vidrio usa .fx-flat (sin blur).
+ *   - Nunca anides dos .fx-glass. Nunca pongas blur en filas de listas largas.
+ *   - Solo se animan transform y opacity (y --pct de anillos/barras).
+ */
+
+@property --rim-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@property --pct {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* — paleta — */
+  --violet-950: #24003d;
+  --violet-900: #190029;
+  --violet-800: #4a0a7a;
+  --violet-600: #6f1bc5;
+  --violet-500: #8f4fe6;
+  --violet-300: #d5bcff;
+  --gold-500: #d2b55b;
+  --gold-300: #e6d08a;
+  --gold-700: #a88a32;
+  --cream: #fff4d6;
+
+  /* — superficies y texto — */
+  --bg: var(--violet-950);
+  --ink: var(--cream);
+  --muted: #efe6f7; /* texto secundario: ≥9:1 sobre el peor vidrio */
+  --gold-text: #f3e3a8; /* oro como TEXTO: más claro que el oro de relleno (#D2B55B) */
+  --violet-text: #e6d6ff;
+  --on-gold: var(--violet-950);
+  --line: rgb(255 244 214 / 0.16);
+  --control: rgb(255 244 214 / 0.55); /* borde de controles, 5,4:1 */
+  --focus: #f3e3a8;
+  --accent: var(--gold-500);
+
+  /* — semánticos (todos legibles como texto sobre vidrio) — */
+  --ok: #9bebcb;
+  --ok-bg: rgb(143 227 192 / 0.14);
+  --warn: #f5d98c;
+  --warn-bg: rgb(240 207 122 / 0.14);
+  --danger: #ffb3c1;
+  --danger-bg: rgb(255 157 176 / 0.14);
+  --info: #a9c8ff;
+
+  /* — vidrio — */
+  --glass-fill:
+    linear-gradient(150deg, rgb(255 244 214 / 0.14) 0%, rgb(255 244 214 / 0.04) 36%, rgb(111 27 197 / 0.2) 100%),
+    rgb(36 0 61 / 0.8);
+  --glass-fill-strong:
+    linear-gradient(150deg, rgb(255 244 214 / 0.18) 0%, rgb(255 244 214 / 0.06) 40%, rgb(111 27 197 / 0.26) 100%),
+    rgb(30 0 52 / 0.9);
+  --glass-flat: rgb(255 244 214 / 0.09);
+  --glass-border: rgb(255 244 214 / 0.18);
+  --glass-blur: blur(22px) saturate(1.6);
+  --glass-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.24), inset 0 -1px 0 rgb(0 0 0 / 0.35), 0 1px 2px rgb(0 0 0 / 0.3),
+    0 22px 44px -24px rgb(10 0 20 / 0.8);
+  --gold-fill: linear-gradient(180deg, #ecd998 0%, #d2b55b 52%, #b99a3e 100%);
+  --gold-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.6), inset 0 -2px 6px rgb(120 80 0 / 0.35), 0 10px 26px -10px rgb(210 181 91 / 0.6);
+
+  /* — forma — */
+  --r-xs: 10px;
+  --r-sm: 14px;
+  --r-md: 20px;
+  --r-lg: 28px;
+  --r-pill: 999px;
+  --radius: var(--r-md);
+
+  /* — movimiento — */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --dur-1: 120ms;
+  --dur-2: 220ms;
+  --dur-3: 380ms;
+  --dur-4: 620ms;
+  --dur-5: 1000ms;
+
+  /* — tokens heredados (nombres antiguos de style.css) con la piel nueva — */
+  --ink-soft: var(--muted);
+  --green: var(--gold-text); /* antes verde de acento: ahora oro legible */
+  --green-soft: var(--violet-text);
+  --lime: var(--gold-500);
+  --paper: var(--bg);
+  --surface: var(--glass-flat);
+  --tint: rgb(255 244 214 / 0.06);
+  --fill: var(--gold-500);
+  --track: rgb(255 244 214 / 0.14);
+  --chart: var(--violet-text);
+  --target: var(--gold-text);
+  --warn-ink: var(--warn);
+  --warn-line: var(--warn);
+  --error: var(--danger);
+  --nav-bg: rgb(26 0 44 / 0.7);
+  --nav-ink: var(--muted);
+
+  /* — puente con los módulos de nutrición y entrenamiento — */
+  --foreground: var(--ink);
+  --muted-foreground: var(--muted);
+  --card: var(--glass-flat);
+  --secondary: rgb(255 244 214 / 0.09);
+  --border: var(--line);
+  --primary: var(--gold-500);
+  --primary-foreground: var(--on-gold);
+  --accent-surface: rgb(210 181 91 / 0.14);
+  --warning: var(--warn);
+  --warning-surface: var(--warn-bg);
+  --destructive: var(--danger);
+  --destructive-surface: var(--danger-bg);
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --bar-h: 64px;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+/* muelle subamortiguado, como los de iOS (con alternativa en navegadores sin linear()) */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-spring: linear(
+      0, 0.1007 3.6%, 0.319 7.1%, 0.5607 10.7%, 0.7709 14.3%, 0.9258 17.9%, 1.0226 21.4%, 1.0706 25%,
+      1.0835 28.6%, 1.0752 32.1%, 1.0571 35.7%, 1.0369 39.3%, 1.0193 42.9%, 1.0063 46.4%, 0.9982 50%,
+      0.9941 53.6%, 0.993 57.1%, 0.9952 64.3%, 0.9984 71.4%, 1.0001 78.6%, 1.0005 85.7%, 1
+    );
+  }
+}
+
+html {
+  font-size: calc(100% * var(--text-scale, 1)); /* los tamaños en rem escalan con «Tamaño del texto» */
+  background: var(--bg);
+  scroll-padding-bottom: calc(var(--bar-h) + var(--safe-bottom) + 28px);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  background: transparent;
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.6;
+  font-weight: 450;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+p,
+li,
+dd {
+  max-width: 68ch; /* líneas cómodas de leer */
+}
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+small,
+.small {
+  font-size: max(0.8125rem, 13px); /* nada por debajo de 13px */
+}
+::selection {
+  background: rgb(210 181 91 / 0.45);
+  color: var(--cream);
+}
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: var(--r-xs);
+}
+
+/* ============================ fondo líquido ============================ */
+/* <div class="fluid-bg" aria-hidden="true"><i></i><i></i><i></i></div> */
+.fluid-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 70% at 50% -12%, #4a0a7a 0%, transparent 62%),
+    linear-gradient(180deg, #2a0047 0%, #24003d 46%, #170026 100%);
+}
+.fluid-bg i {
+  position: absolute;
+  width: 78vmax;
+  height: 78vmax;
+  border-radius: 50%;
+  opacity: 0.42;
+  will-change: transform;
+}
+.fluid-bg i:nth-child(1) {
+  top: -34vmax;
+  left: -26vmax;
+  background: radial-gradient(circle at 40% 40%, #6f1bc5 0%, transparent 62%);
+  animation: fx-blob-a 34s var(--ease-in-out) infinite alternate;
+}
+.fluid-bg i:nth-child(2) {
+  right: -38vmax;
+  bottom: -30vmax;
+  background: radial-gradient(circle at 50% 50%, #4a0a7a 0%, transparent 64%);
+  opacity: 0.7;
+  animation: fx-blob-b 42s var(--ease-in-out) infinite alternate;
+}
+.fluid-bg i:nth-child(3) {
+  top: 28%;
+  left: 38%;
+  width: 46vmax;
+  height: 46vmax;
+  background: radial-gradient(circle at 50% 50%, rgb(210 181 91 / 0.55) 0%, transparent 64%);
+  opacity: 0.16;
+  animation: fx-blob-c 30s var(--ease-in-out) infinite alternate;
+}
+
+/* ============================== vidrio =============================== */
+.fx-glass,
+.fx-glass-strong {
+  position: relative;
+  isolation: isolate;
+  background: var(--glass-fill);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-md);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  color: var(--ink);
+}
+.fx-glass-strong {
+  background: var(--glass-fill-strong);
+  -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  backdrop-filter: blur(30px) saturate(1.8);
+}
+/* borde iridiscente que gira muy despacio */
+.fx-glass::before,
+.fx-glass-strong::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  padding: 1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--rim-angle),
+    rgb(255 244 214 / 0.6),
+    rgb(210 181 91 / 0) 14%,
+    rgb(210 181 91 / 0.7) 28%,
+    rgb(143 79 230 / 0) 44%,
+    rgb(255 244 214 / 0.5) 58%,
+    rgb(224 124 255 / 0.4) 72%,
+    rgb(150 200 255 / 0.4) 86%,
+    rgb(255 244 214 / 0.6)
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  opacity: 0.85;
+}
+/* Batería: el borde que gira repinta en cada fotograma, así que solo gira en la barra
+   de navegación (siempre visible, un único elemento) y, con ratón, en la tarjeta señalada. */
+.fx-glass-strong::before {
+  animation: fx-rim 24s linear infinite;
+}
+@media (hover: hover) {
+  .fx-glass:hover::before {
+    animation: fx-rim 8s linear infinite;
+  }
+}
+/* brillo especular que sigue al puntero (--mx/--my los actualiza motion.js) */
+.fx-glass::after,
+.fx-glass-strong::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(260px circle at var(--mx, 24%) var(--my, 0%), rgb(255 255 255 / 0.17), transparent 62%);
+  opacity: 0.9;
+  transition: opacity var(--dur-3) var(--ease-out);
+}
+.fx-flat {
+  background: var(--glass-flat);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+.fx-pill {
+  border-radius: var(--r-pill);
+}
+
+/* sin soporte de blur, con «reducir transparencia» o con alto contraste: superficies sólidas */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .fx-glass,
+  .fx-glass-strong {
+    background: linear-gradient(150deg, #3a0a63, #2a0049);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .fx-glass,
+  .fx-glass-strong {
+    background: linear-gradient(150deg, #3a0a63, #2a0049);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .fluid-bg i {
+    display: none;
+  }
+}
+@media (prefers-contrast: more) {
+  :root {
+    --glass-border: rgb(255 244 214 / 0.7);
+    --line: rgb(255 244 214 / 0.5);
+  }
+  .fx-glass::before,
+  .fx-glass-strong::before {
+    display: none;
+  }
+}
+
+/* ============================== botones ============================== */
+.fx-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-pill);
+  background: var(--glass-fill);
+  box-shadow: var(--glass-shadow);
+  color: var(--ink);
+  font-family: inherit; /* (el atajo «font: … inherit» no es válido y se ignoraba) */
+  font-weight: 800;
+  font-size: 0.875rem;
+  line-height: 1.15;
+  text-align: center;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+  transition:
+    transform var(--dur-2) var(--ease-spring),
+    box-shadow var(--dur-2) var(--ease-out),
+    filter var(--dur-2) var(--ease-out);
+}
+.fx-btn-gold {
+  background: var(--gold-fill);
+  border-color: rgb(255 244 214 / 0.55);
+  box-shadow: var(--gold-shadow);
+  color: var(--on-gold);
+}
+.fx-btn-ghost {
+  background: transparent;
+  box-shadow: none;
+  border-color: var(--control);
+}
+.fx-btn svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+@media (hover: hover) {
+  .fx-btn:hover {
+    transform: translateY(-1px);
+    filter: brightness(1.08);
+  }
+}
+.fx-btn:active,
+.fx-press:active {
+  transform: scale(0.96);
+  transition-duration: var(--dur-1);
+}
+.fx-btn[disabled],
+.fx-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  pointer-events: none;
+}
+/* onda al pulsar (la crea motion.js) */
+.fx-ripple {
+  position: absolute;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  margin: -10px 0 0 -10px;
+  pointer-events: none;
+  background: radial-gradient(circle, rgb(255 244 214 / 0.55), rgb(255 244 214 / 0) 70%);
+  animation: fx-ripple 640ms var(--ease-out) forwards;
+}
+
+/* =================== progreso: anillo, barra, esqueleto =================== */
+/* <svg class="fx-ring" viewBox="0 0 44 44" style="--pct:.62"><circle class="fx-ring-track" cx="22" cy="22" r="19"/>
+     <circle class="fx-ring-arc" cx="22" cy="22" r="19" pathLength="1"/></svg>
+   El anillo se anima solo al cambiar --pct (motion.js: ring(el, pct)). */
+.fx-ring {
+  display: block;
+  transform: rotate(-90deg);
+}
+.fx-ring circle {
+  fill: none;
+  stroke-width: 4;
+}
+.fx-ring-track {
+  stroke: var(--track);
+}
+.fx-ring-arc {
+  stroke: var(--gold-500);
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: calc(1 - min(var(--pct), 1));
+  /* al 0 % el extremo redondeado dibujaría un punto suelto: se oculta */
+  stroke-opacity: clamp(0, calc(var(--pct) * 40), 1);
+  transition: stroke-dashoffset var(--dur-5) var(--ease-out);
+  filter: drop-shadow(0 0 5px rgb(210 181 91 / 0.55));
+}
+.fx-bar {
+  position: relative;
+  height: 10px;
+  border-radius: var(--r-pill);
+  background: var(--track);
+  overflow: hidden;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.4);
+}
+.fx-bar > i {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transform-origin: left center;
+  transform: scaleX(min(var(--pct), 1));
+  background: linear-gradient(90deg, #8f4fe6, #d2b55b);
+  transition: transform var(--dur-5) var(--ease-out);
+}
+.fx-bar > i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.45) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: fx-sheen 2.6s var(--ease-in-out) 1.2s 3; /* unas pasadas y para: no gasta batería */
+}
+.fx-skeleton {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-sm);
+  background: rgb(255 244 214 / 0.08);
+  min-height: 1em;
+}
+.fx-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgb(255 244 214 / 0.16) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: fx-shimmer 1.4s var(--ease-in-out) infinite;
+}
+
+/* ============================ acción completa ============================ */
+.fx-check {
+  width: 1.25em;
+  height: 1.25em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fx-check path {
+  stroke-dasharray: 26;
+  stroke-dashoffset: 26;
+}
+.fx-check.on path,
+.fx-done .fx-check path {
+  animation: fx-draw 460ms var(--ease-out) forwards;
+}
+.fx-pop {
+  animation: fx-pop 520ms var(--ease-spring);
+}
+.fx-pulse {
+  animation: fx-pulse 900ms var(--ease-out);
+}
+.fx-particle {
+  position: fixed;
+  z-index: 90;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+/* ============================== desplazamiento ============================== */
+/* Se activa solo si motion.js corre (html.fx-js): sin JS el contenido se ve siempre. */
+html.fx-js [data-reveal] {
+  opacity: 0;
+  transform: translateY(18px) scale(0.985);
+}
+html.fx-js [data-reveal].in {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--dur-4) var(--ease-out) calc(var(--i, 0) * 60ms),
+    transform 760ms var(--ease-spring) calc(var(--i, 0) * 60ms);
+}
+/* cabecera de vidrio que gana opacidad al desplazar (motion.js pone html[data-scrolled]) */
+html[data-scrolled] #top {
+  box-shadow: 0 10px 30px -18px rgb(0 0 0 / 0.8);
+}
+
+/* ============================== transición ============================== */
+@keyframes fx-vt-out {
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+    filter: blur(6px);
+  }
+}
+@keyframes fx-vt-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.99);
+    filter: blur(6px);
+  }
+}
+@keyframes fx-vt-out-l {
+  to {
+    opacity: 0;
+    transform: translateX(-28px);
+    filter: blur(5px);
+  }
+}
+@keyframes fx-vt-in-r {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+    filter: blur(5px);
+  }
+}
+@keyframes fx-vt-out-r {
+  to {
+    opacity: 0;
+    transform: translateX(28px);
+    filter: blur(5px);
+  }
+}
+@keyframes fx-vt-in-l {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+    filter: blur(5px);
+  }
+}
+::view-transition-old(root) {
+  animation: fx-vt-out 220ms var(--ease-in-out) both;
+}
+::view-transition-new(root) {
+  animation: fx-vt-in 460ms var(--ease-out) both;
+}
+html[data-vt="forward"]::view-transition-old(root) {
+  animation: fx-vt-out-l 240ms var(--ease-in-out) both;
+}
+html[data-vt="forward"]::view-transition-new(root) {
+  animation: fx-vt-in-r 480ms var(--ease-out) both;
+}
+html[data-vt="back"]::view-transition-old(root) {
+  animation: fx-vt-out-r 240ms var(--ease-in-out) both;
+}
+html[data-vt="back"]::view-transition-new(root) {
+  animation: fx-vt-in-l 480ms var(--ease-out) both;
+}
+/* fallback sin View Transitions: motion.js añade .fx-enter al contenido nuevo */
+.fx-enter {
+  animation: fx-fade-up 520ms var(--ease-out) both;
+}
+
+/* ============================ hoja inferior y avisos ============================ */
+.fx-sheet {
+  animation: fx-sheet-in 520ms var(--ease-spring) both;
+}
+.fx-toast {
+  animation: fx-toast-in 560ms var(--ease-spring) both;
+}
+
+/* ================================ marca ================================ */
+.fx-logo-mark {
+  display: block;
+}
+.fx-wordmark {
+  font-family: var(--display, inherit);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* ========================== pantalla de carga (splash) ========================== */
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 18px;
+  background: radial-gradient(90% 60% at 50% 38%, #4a0a7a 0%, #24003d 62%, #170026 100%);
+  color: var(--cream);
+  transition:
+    opacity 520ms var(--ease-in-out),
+    transform 520ms var(--ease-in-out),
+    visibility 0s linear 520ms;
+}
+#splash.out {
+  opacity: 0;
+  transform: scale(1.04);
+  visibility: hidden;
+  pointer-events: none;
+}
+#splash .splash-mark {
+  width: 112px;
+  height: 112px;
+  animation: fx-splash-in 900ms var(--ease-spring) both;
+  filter: drop-shadow(0 18px 40px rgb(111 27 197 / 0.6));
+}
+#splash .splash-word {
+  animation: fx-fade-up 700ms var(--ease-out) 260ms both;
+}
+#splash .splash-bar {
+  width: 132px;
+  animation: fx-fade 500ms ease 420ms both;
+}
+
+/* ============================ keyframes ============================ */
+@keyframes fx-rim {
+  to {
+    --rim-angle: 360deg;
+  }
+}
+@keyframes fx-blob-a {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to   { transform: translate3d(18vmax, 14vmax, 0) scale(1.18); }
+}
+@keyframes fx-blob-b {
+  from { transform: translate3d(0, 0, 0) scale(1.1); }
+  to   { transform: translate3d(-20vmax, -12vmax, 0) scale(0.95); }
+}
+@keyframes fx-blob-c {
+  from { transform: translate3d(-10vmax, 6vmax, 0) scale(0.9); }
+  to   { transform: translate3d(12vmax, -10vmax, 0) scale(1.2); }
+}
+@keyframes fx-fade {
+  from { opacity: 0; }
+}
+@keyframes fx-fade-up {
+  from { opacity: 0; transform: translateY(16px); }
+}
+@keyframes fx-pop {
+  0%   { transform: scale(0.82); }
+  100% { transform: scale(1); }
+}
+@keyframes fx-pulse {
+  0%   { box-shadow: 0 0 0 0 rgb(210 181 91 / 0.55); }
+  100% { box-shadow: 0 0 0 18px rgb(210 181 91 / 0); }
+}
+@keyframes fx-draw {
+  to { stroke-dashoffset: 0; }
+}
+@keyframes fx-ripple {
+  from { transform: scale(0.4); opacity: 1; }
+  to   { transform: scale(18); opacity: 0; }
+}
+@keyframes fx-sheen {
+  60%, 100% { transform: translateX(100%); }
+}
+@keyframes fx-shimmer {
+  to { transform: translateX(100%); }
+}
+@keyframes fx-sheet-in {
+  from { transform: translateY(100%); opacity: 0.6; }
+}
+@keyframes fx-toast-in {
+  from { transform: translateY(24px) scale(0.92); opacity: 0; }
+}
+@keyframes fx-splash-in {
+  from { transform: scale(0.6) rotate(-8deg); opacity: 0; }
+}
+@keyframes fx-float {
+  50% { transform: translateY(-6px); }
+}
+
+/* ================== movimiento reducido: todo pasa a ser casi instantáneo ================== */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+  .fluid-bg i {
+    animation: none !important;
+  }
+  .fx-glass::before,
+  .fx-glass-strong::before {
+    animation: none !important;
+  }
+  html.fx-js [data-reveal] {
+    opacity: 1;
+    transform: none;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* ====================== ajustes de lectura (Mi perfil → Accesibilidad) ======================
+   html[data-text="large|xlarge"] escala TODO lo definido en rem.
+   html[data-contrast="high"] sustituye el vidrio por superficies casi opacas y refuerza bordes. */
+html[data-text="large"] {
+  --text-scale: 1.125;
+}
+html[data-text="xlarge"] {
+  --text-scale: 1.25;
+}
+html[data-contrast="high"] {
+  --ink: #ffffff;
+  --muted: #fff4d6;
+  --gold-text: #ffe9a6;
+  --violet-text: #f0e4ff;
+  --line: rgb(255 244 214 / 0.55);
+  --control: #fff4d6;
+  --glass-border: rgb(255 244 214 / 0.85);
+  --glass-fill: linear-gradient(#1a002b, #1a002b);
+  --glass-fill-strong: linear-gradient(#14001f, #14001f);
+  --glass-flat: rgb(255 244 214 / 0.14);
+  --focus: #ffffff;
+}
+html[data-contrast="high"] .fx-glass,
+html[data-contrast="high"] .fx-glass-strong {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-contrast="high"] .fx-glass::before,
+html[data-contrast="high"] .fx-glass-strong::before,
+html[data-contrast="high"] .fluid-bg i {
+  display: none;
+}
+html[data-contrast="high"] :focus-visible {
+  outline-width: 4px;
+}
+
+/* ====================== ampliaciones del equipo S (shell) ======================
+   Solo se AÑADE: nombres y API anteriores intactos. */
+
+/* «Reducir movimiento» elegido en Mi perfil: mismo efecto que prefers-reduced-motion. */
+html[data-motion="reduced"] *,
+html[data-motion="reduced"] *::before,
+html[data-motion="reduced"] *::after {
+  animation-duration: 1ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+  transition-delay: 0s !important;
+  scroll-behavior: auto !important;
+}
+html[data-motion="reduced"] .fluid-bg i,
+html[data-motion="reduced"] .fx-glass::before,
+html[data-motion="reduced"] .fx-glass-strong::before {
+  animation: none !important;
+}
+html[data-motion="reduced"].fx-js [data-reveal] {
+  opacity: 1;
+  transform: none;
+}
+html[data-motion="reduced"]::view-transition-group(*),
+html[data-motion="reduced"]::view-transition-old(*),
+html[data-motion="reduced"]::view-transition-new(*) {
+  animation: none !important;
+}
+
+/* Transiciones de pantalla: solo se mueve el contenido (#content = grupo «fx-main»);
+   el fondo, la cabecera y la barra quedan quietos. Los módulos siguen llamando a
+   viewTransition(fn, dir) igual que antes. */
+#content {
+  view-transition-name: fx-main;
+}
+#top {
+  view-transition-name: fx-top;
+}
+#sidebar {
+  view-transition-name: fx-nav;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+::view-transition-group(fx-main) {
+  animation: none;
+}
+::view-transition-old(fx-main) {
+  animation: fx-vt-out 200ms var(--ease-in-out) both;
+}
+::view-transition-new(fx-main) {
+  animation: fx-vt-in 420ms var(--ease-out) both;
+}
+html[data-vt="forward"]::view-transition-old(fx-main) {
+  animation: fx-vt-out-l 220ms var(--ease-in-out) both;
+}
+html[data-vt="forward"]::view-transition-new(fx-main) {
+  animation: fx-vt-in-r 440ms var(--ease-out) both;
+}
+html[data-vt="back"]::view-transition-old(fx-main) {
+  animation: fx-vt-out-r 220ms var(--ease-in-out) both;
+}
+html[data-vt="back"]::view-transition-new(fx-main) {
+  animation: fx-vt-in-l 440ms var(--ease-out) both;
+}
+/* la barra y la cabecera no parpadean: su estado nuevo se ve en vivo */
+::view-transition-old(fx-nav),
+::view-transition-old(fx-top) {
+  display: none;
+}
+::view-transition-new(fx-nav),
+::view-transition-new(fx-top),
+::view-transition-group(fx-nav),
+::view-transition-group(fx-top) {
+  animation: none;
+}
+/* al cambiar de día la tarjeta de la semana queda quieta y su resalte se desliza */
+html[data-vt-scope="day"] .week {
+  view-transition-name: fx-week;
+}
+::view-transition-old(fx-week) {
+  display: none;
+}
+::view-transition-new(fx-week),
+::view-transition-group(fx-week) {
+  animation: none;
+}
+
+/* Línea fina de progreso al cambiar de pantalla: <div class="fx-progress"><i></i></div> */
+.fx-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 70;
+  height: 3px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--dur-3) var(--ease-out) 120ms;
+}
+.fx-progress > i {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, var(--violet-500), var(--gold-300));
+  box-shadow: 0 0 10px rgb(230 208 138 / 0.7);
+}
+.fx-progress.run {
+  opacity: 1;
+  transition-delay: 0s;
+}
+.fx-progress.run > i {
+  transform: scaleX(0.72);
+  transition: transform 900ms var(--ease-out);
+}
+.fx-progress.done > i {
+  transform: scaleX(1);
+  transition: transform 180ms var(--ease-out);
+}
+
+/* Destello dorado periódico en el botón principal (marca) */
+.fx-btn-gold::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent 35%, rgb(255 255 255 / 0.55) 50%, transparent 65%);
+  transform: translateX(-120%);
+  animation: fx-glint 7s var(--ease-in-out) 2.4s 3;
+}
+@keyframes fx-glint {
+  0%,
+  86% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(120%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-btn-gold::after {
+    animation: none !important;
+    display: none;
+  }
+}
+html[data-motion="reduced"] .fx-btn-gold::after {
+  animation: none !important;
+  display: none;
+}
+
+/* Barras de .fx-bar a medida: --bar-fill cambia el degradado (p. ej. agua) */
+.fx-bar.fx-bar-cool > i {
+  background: linear-gradient(90deg, #6f1bc5, #a9c8ff);
+}
+.fx-bar.fx-bar-thin {
+  height: 6px;
+}

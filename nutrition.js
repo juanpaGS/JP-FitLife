@@ -1,6 +1,6 @@
 /**
  * nutrition.js
- * Módulo autónomo de nutrición para el panel JP FitLife.
+ * Módulo de alimentación de FitLife (sin dependencias salvo ./motion.js para las animaciones).
  *
  * Integración en el navegador (sin dependencias):
  *   <link rel="stylesheet" href="./nutrition.css">
@@ -26,6 +26,8 @@
  *
  * Los objetivos son orientativos. No son diagnóstico ni pauta médica.
  */
+
+import { countUp, ring, pop, celebrate, haptic, enter, flip, reveal, viewTransition, reducedMotion } from "./motion.js";
 
 const NUTRI_KEY = "nutrition";
 const VIEWS = ["today", "log", "week", "foods", "targets", "supplements"];
@@ -164,23 +166,23 @@ const LIKE_TAGS = [
 ];
 
 const EVIDENCE = {
-  uefa: { label: "Consenso UEFA sobre nutrición en fútbol", url: "https://doi.org/10.1136/bjsports-2019-101961" },
-  aisProtein: {label: "AIS · Proteína aislada", url: "https://www.ausport.gov.au/ais/nutrition/supplements/group_a/sports-foods2/isolated-protein-supplement2"},
-  acsm: { label: "ACSM: Nutrition and Athletic Performance (2016)", url: "https://pubmed.ncbi.nlm.nih.gov/26920240/" },
-  protein: { label: "ISSN: protein and exercise (2017)", url: "https://jissn.biomedcentral.com/articles/10.1186/s12970-017-0177-8" },
-  creatine: { label: "ISSN: creatine (2017)", url: "https://jissn.biomedcentral.com/articles/10.1186/s12970-017-0173-z" },
-  caffeine: { label: "ISSN: caffeine (2019)", url: "https://jissn.biomedcentral.com/articles/10.1186/s12970-019-0328-1" },
-  ais: { label: "AIS: suplementos deportivos", url: "https://www.ais.gov.au/nutrition/supplements" },
-  off: { label: "Open Food Facts: API y datos", url: "https://openfoodfacts.github.io/openfoodfacts-server/api/" },
+  uefa: { label: "Consenso UEFA sobre alimentación en fútbol", url: "https://doi.org/10.1136/bjsports-2019-101961" },
+  aisProtein: { label: "AIS: proteína aislada (en inglés)", url: "https://www.ausport.gov.au/ais/nutrition/supplements/group_a/sports-foods2/isolated-protein-supplement2"},
+  acsm: { label: "ACSM: alimentación y rendimiento deportivo (2016, en inglés)", url: "https://pubmed.ncbi.nlm.nih.gov/26920240/" },
+  protein: { label: "ISSN: proteína y ejercicio (2017, en inglés)", url: "https://jissn.biomedcentral.com/articles/10.1186/s12970-017-0177-8" },
+  creatine: { label: "ISSN: creatina (2017, en inglés)", url: "https://jissn.biomedcentral.com/articles/10.1186/s12970-017-0173-z" },
+  caffeine: { label: "ISSN: cafeína (2019, en inglés)", url: "https://jissn.biomedcentral.com/articles/10.1186/s12970-019-0328-1" },
+  ais: { label: "AIS: suplementos deportivos (en inglés)", url: "https://www.ais.gov.au/nutrition/supplements" },
+  off: { label: "Open Food Facts: datos de productos", url: "https://openfoodfacts.github.io/openfoodfacts-server/api/" },
   aesan: { label: "AESAN: alérgenos alimentarios", url: "https://www.aesan.gob.es/AECOSAN/web/seguridad_alimentaria/subdetalle/alergenos.htm" },
-  efsa: { label: "EFSA: alérgenos alimentarios", url: "https://www.efsa.europa.eu/en/safe2eat/food-allergens" },
+  efsa: { label: "EFSA: alérgenos alimentarios (en inglés)", url: "https://www.efsa.europa.eu/en/safe2eat/food-allergens" },
   who: { label: "OMS: alimentación saludable", url: "https://www.who.int/news-room/fact-sheets/detail/healthy-diet" }
 };
 
 const SUPPLEMENTS = [
   { id: "creatina", name: "Creatina monohidrato", short: "Evidencia sólida para fuerza y potencia.", dose: "3–5 g/día", caution: "Es de los suplementos mejor estudiados. No es obligatorio. Consulta si tienes una enfermedad renal.", evidence: "creatine" },
   { id: "cafeina", name: "Cafeína", short: "Puede ayudar en esfuerzos intensos y partidos.", dose: "Anota tu pauta si la utilizas", caution: "Evita dosis altas por la tarde. No en menores, embarazo ni con problemas cardíacos sin supervisión.", evidence: "caffeine" },
-  { id: "clear-whey", name: "Clear whey", short: "Proteína de suero para mezclar con agua.", dose: "Según la etiqueta de tu producto", caution: "Contiene proteína de leche. Registra tu producto en Alimentos para contabilizar los macros de la ración real.", evidence: "aisProtein" },
+  { id: "clear-whey", name: "Proteína de suero transparente", short: "Proteína de suero (tipo «clear whey») para mezclar con agua.", dose: "Según la etiqueta de tu producto", caution: "Contiene proteína de leche. Registra tu producto en Alimentos para contabilizar los macros de la ración real.", evidence: "aisProtein" },
   { id: "proteina", name: "Proteína en polvo", short: "Cómoda si no llegas a la proteína diaria.", dose: "Según etiqueta y alimentación del día", caution: "Revisa alérgenos: suero contiene lácteos; soja y guisante son alternativas vegetales.", evidence: "protein" },
   { id: "electrolitos", name: "Electrolitos", short: "Útiles con sudoración alta o calor.", dose: "Según producto y sudoración", caution: "No son imprescindibles en sesiones cortas. Cuidado con el sodio si tienes hipertensión.", evidence: "acsm" },
   { id: "vitamina-d", name: "Vitamina D", short: "Solo si hay déficit o indicación clínica.", dose: "Según analítica", caution: "No tomes dosis altas sin analítica ni supervisión. Puede interactuar con medicación.", evidence: "who" },
@@ -204,6 +206,7 @@ function makeFood(id, name, group, role, kind, macros, options) {
     id: id, name: name, group: group, role: role, kind: kind,
     kcal: num(macros[0]), protein: num(macros[1]), carbs: num(macros[2]), fat: num(macros[3]),
     allergens: options.allergens || [],
+    traces: (options.traces || []).filter(function (id) { return (options.allergens || []).indexOf(id) < 0; }),
     slots: slots,
     base: base,
     min: num(options.min, Math.max(5, Math.round(base * 0.35))),
@@ -235,7 +238,7 @@ const FOODS = [
   makeFood("requeson", "Requesón", "huevos-lacteos", "protein", "dairy", [98, 11, 3.4, 4.3], { base: 100, slots: ["desayuno", "merienda"], allergens: ["lactosa"], prepMin: 0, noCook: true, tags: ["lacteos"] }),
   makeFood("yogur-soja", "Yogur de soja natural", "huevos-lacteos", "protein", "plant", [60, 3.5, 5, 3], { base: 200, slots: ["desayuno", "merienda"], allergens: ["soja"], prepMin: 0, noCook: true, tags: ["soja", "vegano"], household: { per: 125, label: "yogur", plural: "yogures" } }),
   makeFood("bebida-soja", "Bebida de soja sin azúcar", "huevos-lacteos", "protein", "plant", [33, 3.3, 0.5, 1.8], { base: 250, slots: ["desayuno", "merienda"], allergens: ["soja"], prepMin: 0, noCook: true, tags: ["soja", "vegano"], household: { per: 250, label: "vaso", plural: "vasos" } }),
-  makeFood("tofu", "Tofu firme", "legumbres", "protein", "plant", [144, 17, 3, 9], { base: 180, slots: ["comida", "cena"], allergens: ["soja"], prepMin: 10, tags: ["tofu", "soja", "vegano"] }),
+  makeFood("tofu", "Tofu firme", "legumbres", "protein", "plant", [144, 17, 3, 9], { base: 180, slots: ["desayuno", "comida", "cena"], allergens: ["soja"], prepMin: 10, tags: ["tofu", "soja", "vegano"] }),
   makeFood("tempeh", "Tempeh", "legumbres", "protein", "plant", [192, 20, 8, 11], { base: 150, slots: ["comida", "cena"], allergens: ["soja"], prepMin: 12, tags: ["soja", "vegano"] }),
   makeFood("seitan", "Seitán", "legumbres", "protein", "plant", [141, 25, 5, 2], { base: 150, slots: ["comida", "cena"], allergens: ["gluten"], prepMin: 10, tags: ["vegano"] }),
   makeFood("hummus", "Hummus", "legumbres", "protein", "plant", [166, 8, 14, 10], { base: 80, slots: ["comida", "merienda"], allergens: ["sesamo"], prepMin: 0, noCook: true, tags: ["legumbres", "vegano", "rapido"], household: { per: 20, label: "cucharada", plural: "cucharadas" } }),
@@ -296,7 +299,7 @@ const FOODS = [
   makeFood("pipas", "Semillas de girasol", "grasas", "fat", "plant", [584, 21, 20, 51], { base: 20, slots: ALL_SLOTS, prepMin: 0, noCook: true, tags: ["semillas"] }),
   makeFood("tahini", "Tahini", "grasas", "fat", "plant", [595, 17, 21, 54], { base: 15, slots: ALL_SLOTS, allergens: ["sesamo"], prepMin: 0, noCook: true, tags: ["semillas"] }),
   makeFood("muslo-pollo", "Muslo de pollo (crudo)", "carne", "protein", "meat", [119,19.7,0,4.2], { base: 150, slots: ["comida","cena"], prepMin: 15, tags: ["pollo","economico"], household: {per: 150, label: "muslo", plural: "muslos"}, state: "crudo" }),
-  makeFood("pavo-lonchas", "Pavo en lonchas (cocido)", "carne", "protein", "meat", [105,17,2,3], { base: 50, slots: ["desayuno","comida","merienda","cena"], prepMin: 0, noCook: true, tags: ["pavo","rapido"], household: {per: 20, label: "loncha", plural: "lonchas"}, state: "cocido" }),
+  makeFood("pavo-lonchas", "Pavo en lonchas (cocido)", "carne", "protein", "meat", [105,17,2,3], { traces: ["lactosa", "soja", "gluten"], ingredients: "Pechuga de pavo cocida, almidón, sal. Los fiambres suelen llevar proteína de leche, soja o gluten: revisa la etiqueta.", base: 50, slots: ["desayuno","comida","merienda","cena"], prepMin: 0, noCook: true, tags: ["pavo","rapido"], household: {per: 20, label: "loncha", plural: "lonchas"}, state: "cocido" }),
   makeFood("conejo", "Conejo (crudo)", "carne", "protein", "meat", [133,20,0,5.5], { base: 150, slots: ["comida","cena"], prepMin: 20, tags: ["economico"], state: "crudo" }),
   makeFood("carne-picada-pavo", "Carne picada de pavo (cruda)", "carne", "protein", "meat", [149,20,0,7.5], { base: 130, slots: ["comida","cena"], prepMin: 12, tags: ["pavo","economico","rapido"], state: "crudo" }),
   makeFood("cordero-magro", "Cordero magro (crudo)", "carne", "protein", "meat", [162,20,0,9], { base: 140, slots: ["comida","cena"], prepMin: 20, tags: ["carne-roja","premium"], state: "crudo" }),
@@ -323,7 +326,7 @@ const FOODS = [
   makeFood("cuscus-integral", "Cuscús integral (cocido)", "cereales", "carb", "plant", [124,4.5,24,0.7], { base: 200, slots: ["comida","cena"], allergens: ["gluten"], prepMin: 8, tags: ["economico"], household: {per: 200, label: "plato", plural: "platos"} }),
   makeFood("pan-centeno", "Pan de centeno", "cereales", "carb", "plant", [259,8.5,48,3.3], { base: 80, slots: ["desayuno","merienda","comida","cena"], allergens: ["gluten"], prepMin: 0, noCook: true, tags: ["pan"], household: {per: 40, label: "rebanada", plural: "rebanadas"} }),
   makeFood("tortilla-trigo", "Tortilla de trigo", "cereales", "carb", "plant", [310,8,51,8], { base: 60, slots: ["comida","cena"], allergens: ["gluten"], prepMin: 2, tags: ["pan","rapido"], household: {per: 40, label: "tortilla", plural: "tortillas"} }),
-  makeFood("copos-maiz", "Copos de maíz", "cereales", "carb", "plant", [357,7.5,84,0.4], { base: 40, slots: ["desayuno","merienda"], allergens: ["gluten"], prepMin: 0, noCook: true, tags: ["rapido"] }),
+  makeFood("copos-maiz", "Copos de maíz", "cereales", "carb", "plant", [357,7.5,84,0.4], { ingredients: "Maíz, azúcar, extracto de malta de cebada (contiene gluten), sal", base: 40, slots: ["desayuno","merienda"], allergens: ["gluten"], prepMin: 0, noCook: true, tags: ["rapido"] }),
   makeFood("galletas-arroz", "Galletas de arroz", "cereales", "carb", "plant", [383,7.5,82,2.8], { base: 20, slots: ["desayuno","merienda"], prepMin: 0, noCook: true, tags: ["rapido","sin-gluten"], household: {per: 9, label: "galleta", plural: "galletas"} }),
   makeFood("pasta-integral", "Pasta integral (cocida)", "cereales", "carb", "plant", [124,5,26,0.8], { base: 200, slots: ["comida","cena"], allergens: ["gluten"], prepMin: 12, tags: ["pasta","economico"], household: {per: 200, label: "plato", plural: "platos"} }),
   makeFood("noodles-arroz", "Fideos de arroz (cocidos)", "cereales", "carb", "plant", [109,1.8,25,0.2], { base: 200, slots: ["comida","cena"], prepMin: 5, tags: ["pasta","sin-gluten","rapido"] }),
@@ -349,7 +352,7 @@ const FOODS = [
   makeFood("semillas-calabaza", "Semillas de calabaza", "grasas", "fat", "plant", [559,30,11,49], { base: 20, slots: ["desayuno","comida","merienda","cena"], prepMin: 0, noCook: true, tags: ["semillas"] }),
   makeFood("lino", "Semillas de lino", "grasas", "fat", "plant", [534,18,29,42], { base: 15, slots: ["desayuno","comida","merienda","cena"], prepMin: 0, noCook: true, tags: ["semillas"] }),
   makeFood("sesamo", "Semillas de sésamo", "grasas", "fat", "plant", [573,17.7,23,49.7], { base: 15, slots: ["desayuno","comida","merienda","cena"], allergens: ["sesamo"], prepMin: 0, noCook: true, tags: ["semillas"] }),
-  makeFood("chocolate-85", "Chocolate negro 85 %", "otros", "fat", "plant", [592,9,22,50], { base: 20, slots: ["desayuno","merienda"], allergens: ["soja"], prepMin: 0, noCook: true, tags: ["grasa","premium","complemento"], household: {per: 20, label: "onza", plural: "onzas"} }),
+  makeFood("chocolate-85", "Chocolate negro 85 %", "otros", "fat", "plant", [592,9,22,50], { traces: ["lactosa", "frutos-secos"], ingredients: "Cacao, manteca de cacao, azúcar, lecitina de soja. Puede contener trazas de leche y frutos de cáscara.", base: 20, slots: ["desayuno","merienda"], allergens: ["soja"], prepMin: 0, noCook: true, tags: ["grasa","premium","complemento"], household: {per: 20, label: "onza", plural: "onzas"} }),
   makeFood("miel", "Miel", "otros", "carb", "plant", [304,0.3,82,0], { base: 15, slots: ["desayuno","merienda"], prepMin: 0, noCook: true, tags: ["rapido","complemento"], household: {per: 10, label: "cucharadita", plural: "cucharaditas"}, vegan: false }),
   makeFood("mermelada", "Mermelada", "otros", "carb", "plant", [250,0.4,60,0.1], { base: 20, slots: ["desayuno","merienda"], prepMin: 0, noCook: true, tags: ["rapido","complemento"], household: {per: 15, label: "cucharada", plural: "cucharadas"} }),
   makeFood("aceite-coco", "Aceite de coco", "grasas", "fat", "plant", [892,0,0,100], { base: 10, min: 3, max: 30, slots: ["desayuno","comida","cena"], prepMin: 0, noCook: true, tags: ["aceite"] }),
@@ -358,7 +361,7 @@ const FOODS = [
   makeFood("bebida-almendra", "Bebida de almendra sin azúcar", "huevos-lacteos", "fat", "plant", [24,0.5,1.5,1.6], { base: 250, slots: ["desayuno","comida"], allergens: ["frutos-secos"], prepMin: 0, noCook: true, tags: ["vegano","rapido","complemento","frutos-secos"], household: {per: 250, label: "vaso", plural: "vasos"}, max: 400 }),
   makeFood("yogur-coco", "Yogur vegetal de coco", "huevos-lacteos", "fat", "plant", [105,1,12,6], { base: 125, slots: ["desayuno","comida"], prepMin: 0, noCook: true, tags: ["vegano","complemento"], household: {per: 125, label: "vaso", plural: "vasos"}, max: 250 }),
   makeFood("proteina-guisante", "Proteína de guisante en polvo (suplemento)", "otros", "protein", "plant", [375,75,8,3], { base: 30, slots: ["desayuno","merienda"], prepMin: 0, noCook: true, tags: ["suplemento","vegano","rapido"], household: {per: 30, label: "cazo", plural: "cazos"} }),
-  makeFood("proteina-whey", "Proteína whey en polvo (suplemento)", "otros", "protein", "dairy", [400,78,7,5], { base: 30, slots: ["desayuno","merienda"], allergens: ["lactosa"], prepMin: 0, noCook: true, tags: ["suplemento","lacteos","rapido"], household: {per: 30, label: "cazo", plural: "cazos"} }),
+  makeFood("proteina-whey", "Proteína de suero de leche en polvo (suplemento)", "otros", "protein", "dairy", [400,78,7,5], { base: 30, slots: ["desayuno","merienda"], allergens: ["lactosa"], prepMin: 0, noCook: true, tags: ["suplemento","lacteos","rapido"], household: {per: 30, label: "cazo", plural: "cazos"} }),
   makeFood("bebida-arroz", "Bebida de arroz", "huevos-lacteos", "carb", "plant", [47,0.3,9.2,1], { base: 250, slots: ["desayuno","merienda"], prepMin: 0, noCook: true, tags: ["vegano","rapido","complemento"], household: {per: 250, label: "vaso", plural: "vasos"}, max: 400 }),
 ];
 
@@ -623,7 +626,8 @@ function getNs(ctx) {
     if (!entry || !entry.id) return null;
     const id = String(entry.id);
     const meta = SUPPLEMENT_BY_ID[id];
-    return { id: id, name: String(entry.name || (meta ? meta.name : "")), enabled: entry.enabled !== false, dose: String(entry.dose || ""), notes: String(entry.notes || "") };
+    // Los del catálogo no se pueden renombrar: así los nombres antiguos (en inglés) se actualizan solos.
+    return { id: id, name: meta ? meta.name : String(entry.name || ""), enabled: entry.enabled !== false, dose: String(entry.dose || ""), notes: String(entry.notes || "") };
   }).filter(Boolean);
   ns.customFoods = asArray(ns.customFoods).map(normalizeCustomFood).filter(Boolean);
   ns.log = ensureLogIds(ns.log);
@@ -654,6 +658,7 @@ function getNs(ctx) {
 
 // Validación de la forma interna de state.nutrition (para importaciones y carga).
 const MAX_LIST = 5000;
+const MAX_GRAMS = 5000; // gramos máximos por entrada del registro
 const MAX_STRING = 20000;
 const MAX_DEPTH = 8;
 const MAX_NODES = 2000000;
@@ -1071,11 +1076,21 @@ function scoreFood(food, role, slot, prefs, date, variant) {
   return score;
 }
 
-function chooseFood(pool, role, slot, prefs, date, variant, usedIds, dayUsed) {
+// `need` (g del macro del rol que le toca a esta comida) permite descartar los alimentos
+// que, ni a ración máxima, podrían aportar una parte razonable (p. ej. una bebida de soja
+// como «proteína» de una comida que necesita 30 g). Si ninguno llega, se usan todos.
+const NEED_COVER = 0.8;
+
+function chooseFood(pool, role, slot, prefs, date, variant, usedIds, dayUsed, need) {
   const eligible = pool.filter(function (food) { return food.role === role && !usedIds.has(food.id) && canLead(food, role); });
   let candidates = eligible.filter(function (food) { return food.slots.indexOf(slot) >= 0 && (!dayUsed || !dayUsed.has(food.id)); });
   if (!candidates.length) candidates = eligible;
   if (!candidates.length) return null;
+  const macro = ROLE_MACRO[role];
+  if (macro && need > 0) {
+    const capable = candidates.filter(function (food) { return food.max * food[macro] / 100 >= need * NEED_COVER; });
+    if (capable.length) candidates = capable;
+  }
   const scored = candidates.map(function (food) {
     return { food: food, score: scoreFood(food, role, slot, prefs, date, variant) };
   }).sort(function (a, b) { return b.score - a.score; });
@@ -1114,20 +1129,22 @@ function addTotals(target, macros) {
 // El error se pondera en kcal (proteína x3, porque es lo que más importa acertar) y la
 // verdura se mantiene cerca de su ración base: no se usa para afinar macros.
 const CAL_WEIGHT = { protein: 3 * 16, carbs: 16, fat: 81 };
-function calibrate(items, want) {
+function calibrate(items, want, softness, weights) {
   const macros = ["protein", "carbs", "fat"];
+  const weight = weights || CAL_WEIGHT;
+  const pull = softness === undefined ? 0.02 : softness;
   items.forEach(function (item) { item.base0 = item.grams; });
   for (let iteration = 0; iteration < 80; iteration += 1) {
     let moved = 0;
     items.forEach(function (item) {
-      const lambda = item.food.role === "produce" ? 1 : 0.02;
+      const lambda = item.food.role === "produce" ? 1 : pull;
       let numerator = lambda * item.base0;
       let denominator = lambda;
       macros.forEach(function (macro) {
         const a = item.food[macro] / 100;
         const rest = items.reduce(function (sum, other) { return other === item ? sum : sum + other.food[macro] * other.grams / 100; }, 0);
-        numerator += CAL_WEIGHT[macro] * a * (want[macro] - rest);
-        denominator += CAL_WEIGHT[macro] * a * a;
+        numerator += weight[macro] * a * (want[macro] - rest);
+        denominator += weight[macro] * a * a;
       });
       const grams = clamp(numerator / denominator, item.food.min, item.food.max);
       moved += Math.abs(grams - item.grams);
@@ -1160,6 +1177,24 @@ function alternativesFor(food, grams, role, pool, selectedIds, slot, prefs, date
   return result;
 }
 
+// Ajuste del día completo: con las comidas ya calibradas, mueve las raciones (dentro de sus
+// límites y sin alejarse mucho de lo que cada comida había decidido) hasta acercar el total
+// a los objetivos del día. Evita que la última comida cargue con todo el error acumulado.
+const DAY_SOFTNESS = 0.12;
+// En el ajuste del día la proteína pesa más: es lo que más importa acertar.
+const DAY_WEIGHT = { protein: 6 * 16, carbs: 16, fat: 81 };
+function refineDay(meals, targets) {
+  const items = [];
+  meals.forEach(function (meal) { meal.items.forEach(function (item) { items.push(item); }); });
+  if (items.length < 2) return;
+  const before = items.map(function (item) { return item.grams; });
+  calibrate(items, { protein: targets.protein, carbs: targets.carbs, fat: targets.fat }, DAY_SOFTNESS, DAY_WEIGHT);
+  // Si algún alimento quedara fuera de su rango por el redondeo, se devuelve a su valor anterior.
+  items.forEach(function (item, index) {
+    if (!isFinite(item.grams) || item.grams < item.food.min || item.grams > item.food.max) item.grams = before[index];
+  });
+}
+
 function buildPlan(ns, profile, date, day, variants) {
   const prefs = ns.prefs;
   const targets = targetsFor(profile, prefs, day);
@@ -1168,7 +1203,6 @@ function buildPlan(ns, profile, date, day, variants) {
   const mealSet = MEAL_SETS[prefs.mealsPerDay] || MEAL_SETS[4];
   const factor = clamp(weight / 75, 0.85, 1.2);
   const meals = [];
-  const allTotals = zeroTotals();
   const dayUsed = new Set();
   // Lo que falta por repartir: cada comida absorbe lo que las anteriores no pudieron cubrir.
   const remaining = { protein: targets.protein, carbs: targets.carbs, fat: targets.fat };
@@ -1181,8 +1215,13 @@ function buildPlan(ns, profile, date, day, variants) {
     const variant = Number(variants?.overall || 0) + Number(variants?.[slot] || 0);
     const usedIds = new Set();
     const items = [];
+    const mealNeed = {
+      protein: Math.max(0, remaining.protein) * fraction,
+      carb: Math.max(0, remaining.carbs) * fraction,
+      fat: Math.max(0, remaining.fat) * fraction
+    };
     rolesForSlot(slot, day).forEach(function (role) {
-      const food = chooseFood(pool, role, slot, prefs, date, variant, usedIds, dayUsed);
+      const food = chooseFood(pool, role, slot, prefs, date, variant, usedIds, dayUsed, mealNeed[role]);
       if (!food) return;
       usedIds.add(food.id);
       dayUsed.add(food.id);
@@ -1200,20 +1239,30 @@ function buildPlan(ns, profile, date, day, variants) {
       carbs: Math.max(0, remaining.carbs) * fraction,
       fat: Math.max(0, remaining.fat) * fraction
     });
-    items.forEach(function (item) {
-      item.macros = itemMacros(item.food, item.grams);
-      item.alternatives = alternativesFor(item.food, item.grams, item.food.role, pool, usedIds, slot, prefs, date, variant);
-    });
-    const totals = items.reduce(function (sum, item) { return addTotals(sum, item.macros); }, zeroTotals());
-    addTotals(allTotals, totals);
+    const totals = items.reduce(function (sum, item) { return addTotals(sum, itemMacros(item.food, item.grams)); }, zeroTotals());
     remaining.protein -= totals.protein;
     remaining.carbs -= totals.carbs;
     remaining.fat -= totals.fat;
-    meals.push({ slot: slot, share: share, items: items, totals: totals, missing: false });
+    meals.push({ slot: slot, share: share, items: items, totals: totals, missing: false, variant: variant, usedIds: usedIds });
   });
+  // Segunda pasada sobre el día completo: corrige lo que las comidas no pudieron cubrir.
+  refineDay(meals, targets);
+  const allTotals = zeroTotals();
+  meals.forEach(function (meal) {
+    if (meal.missing) return;
+    meal.items.forEach(function (item) {
+      item.macros = itemMacros(item.food, item.grams);
+      item.alternatives = alternativesFor(item.food, item.grams, item.food.role, pool, meal.usedIds, meal.slot, prefs, date, meal.variant);
+    });
+    meal.totals = meal.items.reduce(function (sum, item) { return addTotals(sum, item.macros); }, zeroTotals());
+    addTotals(allTotals, meal.totals);
+    delete meal.usedIds;
+    delete meal.variant;
+  });
+  const dayTotals = allTotals;
   return {
     meals: meals,
-    totals: allTotals,
+    totals: dayTotals,
     targets: targets,
     empty: pool.length === 0,
     date: date,
@@ -1628,12 +1677,27 @@ export const __test = {
   customAllergyTokens, customAllergenIds, customAllergyMatch, foodAllergenConflicts, foodTraceConflicts,
   buildPlan, calibrate, canLead, entryMacros, summaryForDate, addWater, undoWater, waterMl, recentFoods,
   copyLogDay, parseFreeMeal, remainingSuggestions, weeklySummary, productFromOff, mapOffTags, lookupBarcode, productAllergyCheck,
-  validDate, shiftDate, todayISO, norm, escapeHTML, inferredCustomAllergens, logEntryFor
+  validDate, shiftDate, todayISO, norm, escapeHTML, inferredCustomAllergens, logEntryFor, macroKcalGap
 };
 
 // ---------------------------------------------------------------------------
 // Vista (mount)
 // ---------------------------------------------------------------------------
+
+// M12: las kcal de un objetivo manual deberían cuadrar con sus macros (4/4/9 kcal por gramo).
+// Se avisa (sin bloquear) cuando la diferencia supera el 5 %.
+function macroKcalGap(values) {
+  const v = isObj(values) ? values : {};
+  const kcal = Math.max(0, num(v.kcal, 0));
+  const protein = Math.max(0, num(v.protein, 0));
+  const carbs = Math.max(0, num(v.carbs, 0));
+  const fat = Math.max(0, num(v.fat, 0));
+  const macroKcal = Math.round(protein * 4 + carbs * 4 + fat * 9);
+  if (!(kcal > 0) || !(protein > 0 && carbs > 0 && fat > 0)) return { kcal: kcal, macroKcal: macroKcal, diff: 0, pct: 0, mismatch: false };
+  const diff = macroKcal - kcal;
+  const ratio = Math.abs(diff) / kcal;
+  return { kcal: kcal, macroKcal: macroKcal, diff: diff, pct: Math.round(ratio * 1000) / 10, mismatch: ratio > 0.05 };
+}
 
 const FOCUS_ATTRS = ["data-action", "data-view", "data-food-id", "data-entry-id", "data-sup-id", "data-key", "data-ml", "data-meal", "data-meal-index", "data-item-index", "data-by", "data-date", "data-focus"];
 
@@ -1658,13 +1722,16 @@ export function mount(root, ctx) {
   let mounted = true;
   let barcodeRequest = 0;
   let announceTimer = 0;
-  const els = { section: null, head: null, nav: null, live: null, notice: null, main: null };
+  let navObserver = null;
+  let planCache = null;
+  const els = { section: null, head: null, nav: null, live: null, notice: null, main: null, navActive: null, headMode: "" };
 
   const ui = {
     view: ns.onboarded ? (VIEWS.indexOf(ns.ui.view) >= 0 ? ns.ui.view : "today") : "onboarding",
     onboardStep: clamp(num(ns.ui.onboardStep, 0), 0, 2),
     onboardEditing: ns.onboarded,
     onboardError: "",
+    onboardField: "",
     returnView: VIEWS.indexOf(ns.ui.view) >= 0 ? ns.ui.view : "today",
     draft: null,
     logDate: validDate(ctx.date) ? ctx.date : todayISO(),
@@ -1679,7 +1746,11 @@ export function mount(root, ctx) {
     barcode: { status: "idle", barcode: "", product: null, message: "" },
     foodQuery: "",
     foodGroup: "",
-    foodFavs: false
+    foodFavs: false,
+    seen: {},
+    prevPct: {},
+    prevCount: {},
+    fresh: []
   };
 
   function profile() { return (ctx.state && ctx.state.profile) || {}; }
@@ -1694,19 +1765,22 @@ export function mount(root, ctx) {
   function entriesOf(date) { return asArray(ns.log[date]).filter(isObj); }
   function dayLabel(day) { return (DAYS[day] || DAYS.rest).label; }
 
-  // Guarda el estado. Si falla se avisa de forma persistente: los datos siguen solo en memoria.
+  // Guarda el estado. Si falla se avisa de forma persistente (los datos siguen solo en memoria)
+  // y devuelve false: quien llama NO debe presentar la acción como guardada.
   function persist() {
+    let ok = true;
     try {
       if (typeof ctx.save === "function") {
         const result = ctx.save();
-        if (result && typeof result.catch === "function") result.catch(function () { ui.saveError = true; });
+        if (result === false) ok = false;
+        else if (result && typeof result.catch === "function") result.catch(function () { ui.saveError = true; refreshNotice(); });
       }
-      ui.saveError = false;
-      return true;
     } catch (error) {
-      ui.saveError = true;
-      return false;
+      ok = false;
     }
+    ui.saveError = !ok;
+    if (!ok) haptic("warning");
+    return ok;
   }
 
   // Aviso visible + anuncio en la región viva persistente (no se re-renderiza).
@@ -1720,6 +1794,120 @@ export function mount(root, ctx) {
     ui.notice = text ? { type: type, text: text } : null;
     ui.undo = text && undo ? { fn: undo } : null;
     if (text) announce(text);
+  }
+
+  // Guarda y, solo si se ha guardado de verdad, confirma con el aviso (con «Deshacer» si se da).
+  // Si el guardado falla, no hay mensaje de éxito: lo que se ve es el aviso de error de guardado.
+  function commit(type, text, undo) {
+    const ok = persist();
+    if (ok) setNotice(type, text, undo);
+    else setNotice("", "");
+    return ok;
+  }
+
+  // --- Movimiento y repintado selectivo ---------------------------------------------
+
+  const hasDom = typeof document !== "undefined";
+  function motionOn() { return hasDom && !reducedMotion(); }
+  function round3(value) { const n = Number(value); return Number.isFinite(n) ? Math.round(n * 1000) / 1000 : 0; }
+
+  // Cambia el contenido solo si es distinto (no se repinta lo que no ha cambiado).
+  function setHTML(element, html) {
+    if (!element || element.__nutriHTML === html) return false;
+    element.__nutriHTML = html;
+    element.innerHTML = html;
+    return true;
+  }
+
+  function refreshNotice() { if (els.notice) setHTML(els.notice, noticeHTML()); }
+
+  // Anillos, barras y contadores parten del valor anterior y animan hasta el nuevo.
+  function animateAll() {
+    if (!els.section) return;
+    const meters = root.querySelectorAll("[data-pct-key]");
+    if (meters.length) void els.section.offsetHeight; // fuerza el estilo inicial: la transición parte de él
+    for (let i = 0; i < meters.length; i += 1) {
+      const pct = Number(meters[i].getAttribute("data-pct"));
+      ring(meters[i], pct);
+      ui.prevPct[meters[i].getAttribute("data-pct-key")] = Number.isFinite(pct) ? pct : 0;
+    }
+    const counters = root.querySelectorAll("[data-count-key]");
+    for (let i = 0; i < counters.length; i += 1) {
+      const key = counters[i].getAttribute("data-count-key");
+      const value = Number(counters[i].getAttribute("data-value"));
+      const from = ui.prevCount[key] || 0;
+      ui.prevCount[key] = Number.isFinite(value) ? value : 0;
+      if (Number.isFinite(value) && from !== value) countUp(counters[i], value, { from: from, dur: 700 });
+    }
+  }
+
+  // Al cambiar de vista, sus anillos y barras vuelven a llenarse desde cero.
+  function resetViewMotion() {
+    [ui.prevPct, ui.prevCount].forEach(function (map) {
+      Object.keys(map).forEach(function (key) { if (key.indexOf("v:") === 0) delete map[key]; });
+    });
+  }
+
+  // Aparición escalonada: solo la primera vez que se pinta cada vista.
+  function markReveal() {
+    if (!els.main || ui.seen[ui.view]) return;
+    ui.seen[ui.view] = true;
+    const blocks = els.main.querySelectorAll(":scope > .nutri-view > *");
+    const limit = ((typeof window !== "undefined" && window.innerHeight) || 800) * 0.8;
+    let shown = 0;
+    // Solo lo que cae en la primera pantalla entra escalonado; lo demás ya está en su sitio al desplazarse
+    // (así nada queda a medio animar, con tamaño o opacidad provisionales, bajo el pliegue).
+    for (let i = 0; i < blocks.length; i += 1) {
+      const top = typeof blocks[i].getBoundingClientRect === "function" ? blocks[i].getBoundingClientRect().top : 0;
+      if (top > limit) break;
+      blocks[i].setAttribute("data-reveal", "");
+      blocks[i].style.setProperty("--i", String(Math.min(shown, 4)));
+      shown += 1;
+    }
+    if (shown) reveal(els.main);
+  }
+
+  function pulse(element) {
+    if (!element || !motionOn()) return;
+    element.classList.remove("fx-pulse");
+    void element.offsetWidth;
+    element.classList.add("fx-pulse");
+    setTimeout(function () { element.classList.remove("fx-pulse"); }, 950);
+  }
+
+  // Fundido cruzado al cambiar el contenido de una zona («Otra propuesta», «Cambiar plato»).
+  function crossFade(element, mutate) {
+    if (!element || !motionOn() || typeof element.animate !== "function" || element.__nutriFading) { mutate(); return; }
+    element.__nutriFading = true;
+    const out = element.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: "ease-in", fill: "forwards" });
+    const finish = function () {
+      if (!element.__nutriFading) return;
+      element.__nutriFading = false;
+      out.cancel();
+      if (!mounted) return;
+      mutate();
+      element.animate([{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+    };
+    out.onfinish = finish;
+    out.oncancel = finish;
+  }
+
+  // Salida suave antes de quitar un elemento (p. ej. una fila del registro).
+  function exitThen(element, done) {
+    if (!element || !motionOn() || typeof element.animate !== "function") { done(); return; }
+    const anim = element.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateX(18px) scale(0.98)" }], { duration: 180, easing: "ease-in", fill: "forwards" });
+    let called = false;
+    const finish = function () { if (called) return; called = true; if (mounted) done(); };
+    anim.onfinish = finish;
+    anim.oncancel = finish;
+  }
+
+  // Entrada lateral del paso de configuración (dir: 1 avanza, -1 retrocede).
+  function slideIn(selector, dir) {
+    if (!motionOn()) return;
+    const element = root.querySelector(selector);
+    if (!element || typeof element.animate !== "function") return;
+    element.animate([{ opacity: 0, transform: "translateX(" + (dir * 28) + "px)" }, { opacity: 1, transform: "none" }], { duration: 360, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
   }
 
   // --- Preferencias (borrador de configuración) -------------------------
@@ -1779,8 +1967,14 @@ export function mount(root, ctx) {
     return keys.map(function (key) {
       const item = EVIDENCE[key];
       if (!item) return "";
-      return "<a href=\"" + esc(item.url) + "\" target=\"_blank\" rel=\"noopener noreferrer\">" + esc(item.label) + "<span class=\"nutri-sr\"> (se abre en una pestaña nueva)</span></a>";
-    }).filter(Boolean).join(" · ");
+      return "<a class=\"nutri-src\" href=\"" + esc(item.url) + "\" target=\"_blank\" rel=\"noopener noreferrer\">" + esc(item.label) + "<span class=\"nutri-sr\"> (se abre en una pestaña nueva)</span></a>";
+    }).filter(Boolean).join("");
+  }
+
+  // Lista de fuentes: cada enlace ocupa su propia línea con altura táctil suficiente.
+  function sourceList(keys) {
+    const links = evidenceLinks(keys);
+    return links ? "<span class=\"nutri-srcs\">" + links + "</span>" : "";
   }
 
   function checked(value) { return value ? " checked" : ""; }
@@ -1834,6 +2028,14 @@ export function mount(root, ctx) {
 
   function groupLabel(group) { return GROUPS[group] ? GROUPS[group].label : group; }
 
+  // «Proteína 37 g · Hidratos 50 g · Grasas 12 g»: palabras completas, más claras que P/H/G.
+  function macroLine(m, digits) {
+    const f = digits ? fmt1 : fmt;
+    // Espacios duros: cada dato («Hidratos 82,8 g») se queda en una sola línea; solo se parte en los «·».
+    const nb = " ";
+    return "Proteína" + nb + f(m.protein) + nb + "g · Hidratos" + nb + f(m.carbs) + nb + "g · Grasas" + nb + f(m.fat) + nb + "g";
+  }
+
   function allergenNames(ids) {
     return asArray(ids).map(function (id) {
       const item = ALLERGENS.filter(function (a) { return a.id === id; })[0];
@@ -1842,7 +2044,7 @@ export function mount(root, ctx) {
   }
 
   function roleLabel(role) {
-    return role === "protein" ? "Proteína" : role === "carb" ? "Hidratos" : role === "fat" ? "Grasa" : "Verdura o fruta";
+    return role === "protein" ? "Proteína" : role === "carb" ? "Hidratos" : role === "fat" ? "Grasas" : "Verdura o fruta";
   }
 
   function dietLabel(food) {
@@ -1865,37 +2067,89 @@ export function mount(root, ctx) {
   }
 
   // Barra de progreso accesible: valuemax es el objetivo y valuetext lo dice con palabras.
-  function progressBar(label, value, target, unit, extraClass) {
+  // Con `key` la barra se anima desde su valor anterior (animateAll); sin `key` queda fija.
+  function progressBar(label, value, target, unit, extraClass, key) {
     const v = Math.max(0, num(value));
     const t = Math.max(0, num(target));
     const max = t > 0 ? t : 100;
     const now = clamp(v, 0, max);
-    const pct = t > 0 ? Math.round(clamp(v / t * 100, 0, 100)) : 0;
+    const frac = t > 0 ? clamp(v / t, 0, 1) : 0;
     const text = fmt(v) + " de " + fmt(t) + " " + unit + (t > 0 ? " (" + Math.round(v / t * 100) + " %)" : "");
-    return "<div class=\"nutri-bar" + (extraClass ? " " + extraClass : "") + "\" role=\"progressbar\" aria-label=\"" + esc(label) + "\" aria-valuemin=\"0\" aria-valuemax=\"" + round1(max) + "\" aria-valuenow=\"" + round1(now) + "\" aria-valuetext=\"" + esc(text) + "\"><span style=\"width:" + pct + "%\"></span></div>";
+    const start = key ? round3(ui.prevPct[key] || 0) : round3(frac);
+    return "<div class=\"fx-bar nutri-bar" + (extraClass ? " " + extraClass : "") + "\" role=\"progressbar\" aria-label=\"" + esc(label) + "\" aria-valuemin=\"0\" aria-valuemax=\"" + round1(max) + "\" aria-valuenow=\"" + round1(now) + "\" aria-valuetext=\"" + esc(text) + "\" style=\"--pct:" + start + "\"" +
+      (key ? " data-pct-key=\"" + esc(key) + "\" data-pct=\"" + round3(frac) + "\"" : "") + "><i></i></div>";
+  }
+
+  function slug(text) { return norm(text).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); }
+
+  // Estado de un macro frente a su objetivo, con palabras (no solo con color).
+  function gapState(value, target, unit) {
+    if (!(target > 0)) return { cls: "", text: "Sin objetivo" };
+    if (value >= target * 0.95 && value <= target * 1.05) return { cls: "is-ok", text: "En objetivo" };
+    const diff = Math.round(value - target);
+    if (diff < 0) return { cls: "is-low", text: "Faltan " + fmt(Math.abs(diff)) + " " + unit };
+    return { cls: "is-high", text: fmt(diff) + " " + unit + " por encima" };
   }
 
   function statCard(label, value, target, unit) {
-    const diff = Math.round(value - target);
-    const diffText = target <= 0 ? "Sin objetivo" : diff < 0 ? "Faltan " + fmt(Math.abs(diff)) + " " + unit : diff === 0 ? "En objetivo" : fmt(diff) + " " + unit + " por encima";
-    return "<div class=\"card nutri-stat\"><p class=\"eyebrow\">" + esc(label) + "</p><p class=\"nutri-stat-value\">" + fmt(value) + "<span> / " + fmt(target) + " " + esc(unit) + "</span></p>" + progressBar(label, value, target, unit) + "<p class=\"muted\">" + esc(diffText) + "</p></div>";
+    const state = gapState(value, target, unit);
+    return "<div class=\"fx-flat nutri-card nutri-stat\"><p class=\"eyebrow\">" + esc(label) + "</p><p class=\"nutri-stat-value\">" + fmt(value) + "<span> / " + fmt(target) + " " + esc(unit) + "</span></p>" + progressBar(label, value, target, unit, "", "v:stat-" + slug(label)) + "<p class=\"muted\">" + esc(state.text) + "</p></div>";
   }
 
-  function summaryHTML(summary) {
-    return "<div class=\"grid nutri-summary\">" +
-      statCard("Calorías", summary.kcal, summary.targets.kcal, "kcal") +
-      statCard("Proteína", summary.protein, summary.targets.protein, "g") +
-      statCard("Hidratos", summary.carbs, summary.targets.carbs, "g") +
-      statCard("Grasa", summary.fat, summary.targets.fat, "g") +
-      "</div>";
+  // Bloque desplegable con explicación (la altura se anima de 0fr a 1fr; cerrado no se enfoca ni se lee).
+  function discHTML(key, label, bodyHTML) {
+    const open = !!ui.open[key];
+    const id = "nutri-disc-" + slug(key);
+    return "<div class=\"nutri-disc" + (open ? " is-open" : "") + "\"><button class=\"nutri-disc-btn\" type=\"button\" data-action=\"disc\" data-key=\"" + esc(key) + "\" aria-expanded=\"" + (open ? "true" : "false") + "\" aria-controls=\"" + id + "\"><span>" + esc(label) + "</span><span class=\"nutri-disc-chev\" aria-hidden=\"true\"></span></button>" +
+      "<div class=\"nutri-disc-body\" id=\"" + id + "\"" + (open ? "" : " inert") + "><div class=\"nutri-disc-inner\">" + bodyHTML + "</div></div></div>";
+  }
+
+  // Por qué el objetivo de un macro vale lo que vale (con los factores reales del cálculo).
+  function macroWhy(key, day, target) {
+    const prefs = ns.prefs;
+    const manual = prefs.manualTargets || {};
+    if (prefs.targetMode === "manual" && num(manual.protein, 0) > 0 && num(manual.carbs, 0) > 0 && num(manual.fat, 0) > 0) {
+      return "Es el valor que fijaste a mano en «Objetivos». Si quieres que se calcule solo con tu peso y el tipo de día, vuelve al modo automático.";
+    }
+    const dayKey = normalizeDay(day);
+    const rules = TARGET_RULES[dayKey] || TARGET_RULES.rest;
+    const weight = profileWeight(ctx);
+    const label = lowerFirst((DAYS[dayKey] || DAYS.rest).label);
+    const goal = prefs.goal === "cut" ? " Se reduce un poco porque tu objetivo es reducir grasa." : prefs.goal === "gain" ? " Se aumenta un poco porque tu objetivo es ganar masa." : "";
+    if (key === "kcal") return "Es la suma de la proteína (4 kcal por gramo), los hidratos (4 kcal por gramo) y las grasas (9 kcal por gramo) de hoy, redondeada a 10 kcal. Hoy: " + fmt(target) + " kcal.";
+    if (key === "protein") return "Se calcula con " + fmt(rules.protein, 1) + " g por kg en un día de " + label + ": " + fmt(rules.protein, 1) + " × " + fmt(weight, 1) + " kg ≈ " + fmt(target) + " g. Ayuda a mantener y reparar el músculo, y conviene repartirla entre todas las comidas.";
+    if (key === "carbs") return "Se calcula con " + fmt(rules.carbs, 1) + " g por kg en un día de " + label + " (≈ " + fmt(target) + " g con " + fmt(weight, 1) + " kg)." + goal + " Son el combustible del entrenamiento y del partido: suben en los días de fútbol y partido y bajan en los de descanso.";
+    return "Se calcula con " + fmt(rules.fat, 1) + " g por kg en un día de " + label + " (≈ " + fmt(target) + " g con " + fmt(weight, 1) + " kg)." + goal + " Cubren hormonas, vitaminas liposolubles y energía; no conviene bajar de unos 0,8 g por kg.";
+  }
+
+  // Lo que falta de cada macro, con la explicación de su objetivo a un toque.
+  function summaryHTML(summary, day) {
+    const rows = [["kcal", "Calorías", summary.kcal, summary.targets.kcal, "kcal"], ["protein", "Proteína", summary.protein, summary.targets.protein, "g"], ["carbs", "Hidratos", summary.carbs, summary.targets.carbs, "g"], ["fat", "Grasas", summary.fat, summary.targets.fat, "g"]];
+    return "<ul class=\"nutri-gaps\" aria-label=\"Cuánto falta de cada macro\">" + rows.map(function (row) {
+      const state = gapState(row[2], row[3], row[4]);
+      return "<li class=\"nutri-gap\"><div class=\"nutri-gap-line\"><span class=\"nutri-gap-name\">" + esc(row[1]) + "</span><span class=\"nutri-gap-state " + state.cls + "\">" + esc(state.text) + "</span></div>" +
+        discHTML("why-" + row[0], "¿Por qué este objetivo?", "<p>" + esc(macroWhy(row[0], day, row[3])) + "</p>") + "</li>";
+    }).join("") + "</ul>";
+  }
+
+  // Anillos de resumen (calorías, proteína, hidratos y grasas): se llenan al entrar y al cambiar el registro.
+  function ringHTML(key, label, value, target, unit) {
+    const pct = target > 0 ? value / target : 0;
+    const shown = Math.round(value);
+    const pk = "h:" + key;
+    const aria = label + ": " + fmt(value) + " de " + fmt(target) + " " + unit + (target > 0 ? " (" + Math.round(pct * 100) + " %)" : "");
+    return "<div class=\"nutri-ring nutri-ring-" + key + (pct > 1.1 ? " is-over" : "") + "\" role=\"img\" aria-label=\"" + esc(aria) + "\">" +
+      "<svg class=\"fx-ring\" viewBox=\"0 0 44 44\" aria-hidden=\"true\" focusable=\"false\" style=\"--pct:" + round3(ui.prevPct[pk] || 0) + "\" data-pct-key=\"" + pk + "\" data-pct=\"" + round3(pct) + "\"><circle class=\"fx-ring-track\" cx=\"22\" cy=\"22\" r=\"19\"></circle><circle class=\"fx-ring-arc\" cx=\"22\" cy=\"22\" r=\"19\" pathLength=\"1\"></circle></svg>" +
+      "<div class=\"nutri-ring-body\" aria-hidden=\"true\"><strong data-count-key=\"" + pk + "\" data-value=\"" + shown + "\">" + fmt(shown) + "</strong><small>/ " + fmt(target) + " " + esc(unit) + "</small></div>" +
+      "<span class=\"nutri-ring-name\" aria-hidden=\"true\">" + esc(label) + "</span></div>";
   }
 
   function topStats(summary) {
-    return "<div class=\"nutri-topstats\" role=\"group\" aria-label=\"Resumen de hoy\">" +
-      "<span class=\"nutri-topstat\"><strong>" + fmt(summary.kcal) + "</strong><small>/ " + fmt(summary.targets.kcal) + " kcal</small></span>" +
-      "<span class=\"nutri-topstat\"><strong>" + fmt1(summary.protein) + " g</strong><small>proteína</small></span>" +
-      "<span class=\"nutri-topstat\"><strong>" + fmt1(summary.carbs) + " g</strong><small>hidratos</small></span>" +
-      "<span class=\"nutri-topstat\"><strong>" + fmt1(summary.fat) + " g</strong><small>grasa</small></span>" +
+    return "<div class=\"nutri-ring-group\" role=\"group\" aria-label=\"Resumen de hoy\">" +
+      ringHTML("kcal", "Calorías", summary.kcal, summary.targets.kcal, "kcal") +
+      ringHTML("protein", "Proteína", summary.protein, summary.targets.protein, "g") +
+      ringHTML("carbs", "Hidratos", summary.carbs, summary.targets.carbs, "g") +
+      ringHTML("fat", "Grasas", summary.fat, summary.targets.fat, "g") +
       "</div>";
   }
 
@@ -1924,7 +2178,7 @@ export function mount(root, ctx) {
       "<label class=\"nutri-field\" for=\"" + esc(prefix) + "-name\">Nombre<input id=\"" + esc(prefix) + "-name\" name=\"name\" type=\"text\" maxlength=\"120\" required aria-required=\"true\" value=\"" + esc(valueOf(v.name)) + "\"></label>" +
       "<label class=\"nutri-field\" for=\"" + esc(prefix) + "-brand\">Marca (opcional)<input id=\"" + esc(prefix) + "-brand\" name=\"brand\" type=\"text\" maxlength=\"80\" value=\"" + esc(valueOf(v.brand)) + "\"></label>" +
       "<label class=\"nutri-field\" for=\"" + esc(prefix) + "-group\">Grupo<select id=\"" + esc(prefix) + "-group\" name=\"group\">" + optionMap(GROUPS, group) + "</select></label>" +
-      "<label class=\"nutri-field\" for=\"" + esc(prefix) + "-role\">Papel en el plan<select id=\"" + esc(prefix) + "-role\" name=\"role\">" + optionMap({ protein: { label: "Proteína" }, carb: { label: "Hidratos" }, fat: { label: "Grasa" }, produce: { label: "Verdura o fruta" } }, role) + "</select></label>" +
+      "<label class=\"nutri-field\" for=\"" + esc(prefix) + "-role\">Papel en el plan<select id=\"" + esc(prefix) + "-role\" name=\"role\">" + optionMap({ protein: { label: "Proteína" }, carb: { label: "Hidratos" }, fat: { label: "Grasas" }, produce: { label: "Verdura o fruta" } }, role) + "</select></label>" +
       "<label class=\"nutri-field\" for=\"" + esc(prefix) + "-kind\">Origen<select id=\"" + esc(prefix) + "-kind\" name=\"kind\">" + optionMap({ plant: { label: "Vegetal" }, dairy: { label: "Lácteo" }, egg: { label: "Huevo" }, meat: { label: "Carne" }, fish: { label: "Pescado" }, unknown: { label: "No estoy seguro" } }, kind) + "</select></label>" +
       "<label class=\"nutri-field\" for=\"" + esc(prefix) + "-base\">Ración habitual (g)<input id=\"" + esc(prefix) + "-base\" name=\"base\" type=\"number\" inputmode=\"decimal\" min=\"10\" max=\"500\" step=\"5\" value=\"" + esc(valueOf(v.base || 100)) + "\"></label>" +
       "</div>" +
@@ -1933,7 +2187,7 @@ export function mount(root, ctx) {
       "<label class=\"nutri-field\" for=\"" + esc(prefix) + "-kcal\">Energía (kcal)<input id=\"" + esc(prefix) + "-kcal\" name=\"kcal\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"900\" step=\"0.1\" required aria-required=\"true\" value=\"" + esc(valueOf(v.kcal || 0)) + "\"></label>" +
       "<label class=\"nutri-field\" for=\"" + esc(prefix) + "-protein\">Proteína (g)<input id=\"" + esc(prefix) + "-protein\" name=\"protein\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"100\" step=\"0.1\" required aria-required=\"true\" value=\"" + esc(valueOf(v.protein || 0)) + "\"></label>" +
       "<label class=\"nutri-field\" for=\"" + esc(prefix) + "-carbs\">Hidratos (g)<input id=\"" + esc(prefix) + "-carbs\" name=\"carbs\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"100\" step=\"0.1\" required aria-required=\"true\" value=\"" + esc(valueOf(v.carbs || 0)) + "\"></label>" +
-      "<label class=\"nutri-field\" for=\"" + esc(prefix) + "-fat\">Grasa (g)<input id=\"" + esc(prefix) + "-fat\" name=\"fat\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"100\" step=\"0.1\" required aria-required=\"true\" value=\"" + esc(valueOf(v.fat || 0)) + "\"></label>" +
+      "<label class=\"nutri-field\" for=\"" + esc(prefix) + "-fat\">Grasas (g)<input id=\"" + esc(prefix) + "-fat\" name=\"fat\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"100\" step=\"0.1\" required aria-required=\"true\" value=\"" + esc(valueOf(v.fat || 0)) + "\"></label>" +
       "</div></fieldset>" +
       "<fieldset class=\"nutri-fieldset\"><legend>Preparación</legend><div class=\"nutri-grid2\">" +
       "<label class=\"nutri-field\" for=\"" + esc(prefix) + "-prep\">Tiempo (min)<input id=\"" + esc(prefix) + "-prep\" name=\"prepMin\" type=\"number\" min=\"0\" max=\"240\" step=\"1\" value=\"" + esc(valueOf(v.prepMin == null ? 10 : v.prepMin)) + "\"></label>" +
@@ -1945,7 +2199,7 @@ export function mount(root, ctx) {
       "<fieldset class=\"nutri-fieldset\"><legend>Puede contener trazas de</legend><div class=\"nutri-check-row\">" + allergenChecks("traces", traces, prefix) + "</div></fieldset>" +
       "<label class=\"nutri-field\" for=\"" + esc(prefix) + "-notes\">Ingredientes o notas<textarea id=\"" + esc(prefix) + "-notes\" name=\"notes\" rows=\"2\" maxlength=\"400\">" + esc(valueOf(v.notes)) + "</textarea></label></details>" +
       "<p class=\"nutri-form-error\" data-form-error role=\"alert\"></p>" +
-      "<button class=\"btn\" type=\"submit\">" + esc(submit) + "</button>" +
+      "<button class=\"fx-btn fx-btn-gold\" type=\"submit\">" + esc(submit) + "</button>" +
       "</form>";
   }
 
@@ -1966,13 +2220,13 @@ export function mount(root, ctx) {
     const boost = WATER_BOOST_DAYS.indexOf(day) >= 0;
     const status = ml >= target ? "Objetivo cubierto. Bebe según sed." : "Faltan " + fmt(target - ml) + " ml.";
     return "<div class=\"nutri-water-head\"><div><p class=\"eyebrow\">Hidratación</p><h4 id=\"nutri-water-title\">Agua de hoy</h4></div>" +
-      "<p class=\"nutri-water-value\">" + fmt(ml) + "<span> / " + fmt(target) + " ml</span></p></div>" +
-      progressBar("Agua de hoy", ml, target, "ml", "nutri-bar-water") +
+      "<p class=\"nutri-water-value\"><strong data-count-key=\"v:water\" data-value=\"" + ml + "\">" + fmt(ml) + "</strong><span> / " + fmt(target) + " ml</span></p></div>" +
+      progressBar("Agua de hoy", ml, target, "ml", "fx-bar-cool nutri-bar-water", "v:water-bar") +
       "<p class=\"muted\">" + esc(status) + " Objetivo orientativo: unos 35 ml por kg" + (boost ? " y 500 ml más por ser día de " + esc(lowerFirst(dayLabel(day))) : "") + ". Ajusta según sed, calor y sudoración.</p>" +
       "<div class=\"nutri-water-actions\">" +
-      "<button class=\"btn\" type=\"button\" data-action=\"water-add\" data-ml=\"250\">+250 ml<span class=\"nutri-sr\"> de agua</span></button>" +
-      "<button class=\"btn\" type=\"button\" data-action=\"water-add\" data-ml=\"500\">+500 ml<span class=\"nutri-sr\"> de agua</span></button>" +
-      "<button class=\"btn nutri-btn-ghost\" type=\"button\" data-action=\"water-undo\"" + (steps.length ? "" : " disabled") + ">Deshacer último</button>" +
+      "<button class=\"fx-btn nutri-water-btn\" type=\"button\" data-action=\"water-add\" data-ml=\"250\">+250 ml<span class=\"nutri-sr\"> de agua</span></button>" +
+      "<button class=\"fx-btn nutri-water-btn\" type=\"button\" data-action=\"water-add\" data-ml=\"500\">+500 ml<span class=\"nutri-sr\"> de agua</span></button>" +
+      "<button class=\"fx-btn fx-btn-ghost\" type=\"button\" data-action=\"water-undo\"" + (steps.length ? "" : " disabled") + ">Deshacer último</button>" +
       "</div>";
   }
 
@@ -1990,7 +2244,18 @@ export function mount(root, ctx) {
     } else {
       body = "<p>" + esc(result.text) + "</p>";
     }
-    return "<div class=\"card nutri-suggest\"><p class=\"eyebrow\">Siguiente paso</p><h4>Para completar el día</h4>" + body + "<p class=\"nutri-source-note\">Sugerencias del catálogo según tu dieta, alergias y disponibilidad. Son orientativas.</p></div>";
+    return "<div class=\"fx-flat nutri-card nutri-suggest\"><p class=\"eyebrow\">Siguiente paso</p><h4>Para completar el día</h4>" + body + "<p class=\"nutri-source-note\">Sugerencias del catálogo según tu dieta, alergias y disponibilidad. Son orientativas.</p></div>";
+  }
+
+  // Explicación de la propuesta (se repinta con ella: lleva sus totales).
+  function planWhyHTML(plan) {
+    const diet = (DIETS[ns.prefs.diet] || DIETS.omnivoro).label;
+    const target = plan.targets || zeroTotals();
+    const totals = plan.totals || zeroTotals();
+    const pct = target.kcal > 0 ? Math.round(totals.kcal / target.kcal * 100) : 0;
+    return discHTML("why-plan", "Por qué esta propuesta",
+      "<p>Reparte tu objetivo de hoy (" + fmt(target.kcal) + " kcal y " + fmt(target.protein) + " g de proteína) entre " + plan.meals.length + " comidas. En cada una se eligen alimentos que encajan con tu patrón alimentario (" + esc(lowerFirst(diet)) + "), tus alergias y lo que tienes disponible, y se ajustan los gramos hasta acercarse al objetivo de calorías y de proteína.</p>" +
+      "<p>Esta propuesta suma " + fmt(totals.kcal) + " kcal (" + pct + " % del objetivo). «Otra propuesta» cambia los platos sin salirse de tus filtros; «Cambiar plato» lo hace solo en una comida.</p>");
   }
 
   function renderToday() {
@@ -1999,36 +2264,40 @@ export function mount(root, ctx) {
     const day = DAYS[currentDay()] || DAYS.rest;
     const hasMeals = plan.meals.some(function (meal) { return meal.items.length; });
     const planBlock = hasMeals
-      ? sectionHead("Propuesta orientativa", "nutri-meals-title", "Comidas de hoy", "", "<button class=\"btn nutri-btn-ghost\" type=\"button\" data-action=\"plan-variant\">Otra propuesta</button>") +
-        "<div class=\"nutri-meals\">" + plan.meals.map(function (meal, index) { return renderMealCard(meal, index); }).join("") + "</div>" +
-        renderPlanTotal(plan)
-      : "<div class=\"card nutri-empty\"><p class=\"eyebrow\">Propuesta</p><h4>No hay suficientes alimentos disponibles</h4><p>Revisa tu disponibilidad, dieta, alérgenos o alimentos evitados. Necesitas al menos una fuente de proteína y otra de hidratos para generar propuestas.</p><button class=\"btn\" type=\"button\" data-action=\"edit-prefs\">Revisar preferencias</button></div>";
+      ? sectionHead("Propuesta orientativa", "nutri-meals-title", "Comidas de hoy", "", "<button class=\"fx-btn fx-btn-ghost\" type=\"button\" data-action=\"plan-variant\">Otra propuesta</button>") +
+        "<div data-region=\"planwhy\">" + planWhyHTML(plan) + "</div>" +
+        "<div class=\"nutri-meals\" data-region=\"plan\">" + plan.meals.map(function (meal, index) { return renderMealCard(meal, index); }).join("") + "</div>" +
+        "<div data-region=\"plantotal\">" + renderPlanTotal(plan) + "</div>"
+      : "<div class=\"fx-flat nutri-card nutri-empty\"><p class=\"eyebrow\">Propuesta</p><h4>No hay suficientes alimentos disponibles</h4><p>Revisa tu disponibilidad, dieta, alérgenos o alimentos evitados. Necesitas al menos una fuente de proteína y otra de hidratos para generar propuestas.</p><button class=\"fx-btn fx-btn-gold\" type=\"button\" data-action=\"edit-prefs\">Revisar preferencias</button></div>";
     return "<section class=\"nutri-view\" aria-labelledby=\"nutri-today-title\">" +
-      "<div class=\"nutri-day-guide\"><p class=\"eyebrow\">" + esc(day.label) + "</p><p>" + esc(day.guide) + "</p><p class=\"muted\">Hidrátate según sed, calor y sudoración. Las cantidades son orientativas y no sustituyen una pauta individual.</p></div>" +
-      sectionHead("Resumen real", "nutri-today-title", "Hoy", "", "<button class=\"btn nutri-btn-ghost\" type=\"button\" data-action=\"nav\" data-view=\"log\">Registrar lo que comas</button>") +
-      "<div data-region=\"summary\">" + summaryHTML(summary) + "</div>" +
-      "<div class=\"card nutri-water\" role=\"group\" aria-labelledby=\"nutri-water-title\" data-region=\"hydration\">" + hydrationInner() + "</div>" +
+      "<div class=\"nutri-day-guide\"><p class=\"eyebrow\">Día de " + esc(lowerFirst(day.label)) + "</p><p>" + esc(day.guide) + "</p><p class=\"muted\">Hidrátate según sed, calor y sudoración. Las cantidades son orientativas y no sustituyen una pauta individual.</p></div>" +
+      sectionHead("Resumen real", "nutri-today-title", "Hoy", "", "<button class=\"fx-btn fx-btn-ghost\" type=\"button\" data-action=\"nav\" data-view=\"log\">Registrar lo que comas</button>") +
+      "<div data-region=\"summary\">" + summaryHTML(summary, currentDay()) + "</div>" +
+      "<div class=\"fx-flat nutri-card nutri-water\" role=\"group\" aria-labelledby=\"nutri-water-title\" data-region=\"hydration\">" + hydrationInner() + "</div>" +
       "<div data-region=\"suggest\">" + suggestionInner(currentDate()) + "</div>" +
       planBlock +
-      "<div class=\"card nutri-note\"><h4>Antes de empezar</h4><ul><li>Las cantidades son aproximadas: ajusta a hambre, horario y entrenamiento.</li><li>El peso de carnes, pescados y huevos se indica en crudo o cocinado según el nombre del alimento. No mezcles ambos al pesar.</li><li>No estrenes alimentos ni suplementos el día de partido.</li><li>Si tienes una alergia grave, revisa cada etiqueta y sigue tu plan médico.</li></ul></div>" +
+      "<div class=\"fx-flat nutri-card nutri-note\"><h4>Antes de empezar</h4><ul><li>Las cantidades son aproximadas: ajusta a hambre, horario y entrenamiento.</li><li>El peso de carnes, pescados y huevos se indica en crudo o cocinado según el nombre del alimento. No mezcles ambos al pesar.</li><li>No estrenes alimentos ni suplementos el día de partido.</li><li>Si tienes una alergia grave, revisa cada etiqueta y sigue tu plan médico.</li></ul></div>" +
       "</section>";
   }
 
-  function renderMealCard(meal, index) {
+  // Contenido de una comida de la propuesta (se repinta con fundido al cambiar de plato).
+  function mealInner(meal, index) {
     const slot = SLOTS[meal.slot] || { label: meal.slot };
     const total = meal.totals || zeroTotals();
-    return "<article class=\"card nutri-meal\" aria-labelledby=\"meal-title-" + index + "\">" +
-      "<div class=\"nutri-meal-head\"><div><h4 id=\"meal-title-" + index + "\">" + esc(slot.label) + "</h4><p class=\"muted\">≈ " + Math.round(meal.share * 100) + " % de tus objetivos</p></div><p class=\"nutri-meal-kcal\">" + fmt(total.kcal) + " kcal</p></div>" +
+    return "<div class=\"nutri-meal-head\"><div><h4 id=\"meal-title-" + index + "\">" + esc(slot.label) + "</h4><p class=\"muted\">≈ " + Math.round(meal.share * 100) + " % de tus objetivos</p></div><p class=\"nutri-meal-kcal\">" + fmt(total.kcal) + " kcal</p></div>" +
       (meal.items.length ? "<ul class=\"nutri-plan-items\">" + meal.items.map(function (item, itemIndex) {
         const macros = item.macros || itemMacros(item.food, item.grams);
         const household = householdLabel(item.food, item.grams);
-        return "<li class=\"nutri-plan-item\"><div class=\"nutri-plan-food\"><strong>" + esc(item.food.name) + "</strong><span>" + fmt(item.grams) + " g" + (household ? " · " + esc(household) : "") + "</span></div>" +
-          "<p class=\"nutri-plan-macros\">" + fmt(macros.kcal) + " kcal · P " + fmt1(macros.protein) + " g · H " + fmt1(macros.carbs) + " g · G " + fmt1(macros.fat) + " g</p>" +
+        return "<li class=\"nutri-plan-item\"><div class=\"nutri-plan-food\"><strong>" + esc(item.food.name) + "</strong><span>" + fmt(item.grams) + " g" + (household ? " · " + esc(household) : "") + "</span></div>" +
+          "<p class=\"nutri-plan-macros\">" + fmt(macros.kcal) + " kcal · " + esc(macroLine(macros, true)) + "</p>" +
           (item.alternatives && item.alternatives.length ? "<p class=\"nutri-plan-alts\"><span class=\"muted\">Cambios equivalentes:</span> " + item.alternatives.map(function (alt) { return esc(fmt(alt.grams)) + " g de " + esc(alt.food.name); }).join(" · ") + "</p>" : "") +
-          "<button class=\"btn nutri-btn-small\" type=\"button\" data-action=\"add-plan-item\" data-meal-index=\"" + index + "\" data-item-index=\"" + itemIndex + "\" aria-label=\"Añadir " + esc(item.food.name) + " al registro\">Añadir</button></li>";
+          "<button class=\"fx-btn nutri-btn-small\" type=\"button\" data-action=\"add-plan-item\" data-meal-index=\"" + index + "\" data-item-index=\"" + itemIndex + "\" aria-label=\"Añadir " + esc(item.food.name) + " al registro\">Añadir</button></li>";
       }).join("") + "</ul>" : "<p class=\"nutri-empty-inline\">No hay una combinación disponible para esta comida con tus filtros actuales.</p>") +
-      "<div class=\"nutri-meal-foot\"><button class=\"btn nutri-btn-ghost\" type=\"button\" data-action=\"meal-variant\" data-meal=\"" + esc(meal.slot) + "\">Cambiar plato</button><p class=\"muted\">P " + fmt1(total.protein) + " g · H " + fmt1(total.carbs) + " g · G " + fmt1(total.fat) + " g</p>" + (meal.items.length ? "<button class=\"btn nutri-btn-ghost\" type=\"button\" data-action=\"add-meal\" data-meal-index=\"" + index + "\">Añadir este menú</button>" : "") + "</div>" +
-      "</article>";
+      "<div class=\"nutri-meal-foot\"><p class=\"muted\">" + esc(macroLine(total, true)) + "</p><div class=\"nutri-meal-actions\"><button class=\"fx-btn fx-btn-ghost\" type=\"button\" data-action=\"meal-variant\" data-meal=\"" + esc(meal.slot) + "\">Cambiar plato</button>" + (meal.items.length ? "<button class=\"fx-btn fx-btn-ghost\" type=\"button\" data-action=\"add-meal\" data-meal-index=\"" + index + "\">Añadir este menú</button>" : "") + "</div></div>";
+  }
+
+  function renderMealCard(meal, index) {
+    return "<article class=\"fx-glass nutri-meal\" aria-labelledby=\"meal-title-" + index + "\" data-region=\"meal:" + esc(meal.slot) + "\">" + mealInner(meal, index) + "</article>";
   }
 
   function renderPlanTotal(plan) {
@@ -2036,8 +2305,8 @@ export function mount(root, ctx) {
     const target = plan.targets || zeroTotals();
     const pct = target.kcal > 0 ? Math.round(totals.kcal / target.kcal * 100) : 0;
     const difference = Math.round(totals.kcal - target.kcal);
-    return "<div class=\"card nutri-plan-total\"><div><p class=\"eyebrow\">Propuesta completa</p><p class=\"nutri-plan-total-value\">" + fmt(totals.kcal) + " kcal <span class=\"muted\">de " + fmt(target.kcal) + " kcal (" + pct + " %)</span></p></div>" +
-      "<p class=\"muted\">P " + fmt1(totals.protein) + " g · H " + fmt1(totals.carbs) + " g · G " + fmt1(totals.fat) + " g</p>" +
+    return "<div class=\"fx-flat nutri-card nutri-plan-total\"><div><p class=\"eyebrow\">Propuesta completa</p><p class=\"nutri-plan-total-value\">" + fmt(totals.kcal) + " kcal <span class=\"muted\">de " + fmt(target.kcal) + " kcal (" + pct + " %)</span></p></div>" +
+      "<p class=\"muted\">" + esc(macroLine(totals, true)) + "</p>" +
       "<p class=\"muted\">" + (Math.abs(difference) > Math.max(150, target.kcal * 0.12) ? "La propuesta se queda " + (difference < 0 ? "por debajo" : "por encima") + " del objetivo. Ajusta las raciones o usa los cambios sugeridos." : "La propuesta se acerca a tus objetivos. Ajusta según hambre y entrenamiento.") + "</p></div>";
   }
 
@@ -2099,7 +2368,7 @@ export function mount(root, ctx) {
 
   function rowMacrosText(entry) {
     const macros = entryMacros(entry);
-    return fmt(macros.kcal) + " kcal · P " + fmt1(macros.protein) + " · H " + fmt1(macros.carbs) + " · G " + fmt1(macros.fat);
+    return fmt(macros.kcal) + " kcal · " + macroLine(macros, true);
   }
 
   function renderLogRow(entry, date) {
@@ -2108,11 +2377,12 @@ export function mount(root, ctx) {
     const meal = normalizeMeal(entry.meal);
     const food = entry.foodId ? findFood(ns, String(entry.foodId)) : null;
     const name = entry.name || "Alimento";
-    return "<li class=\"nutri-log-row\"><div class=\"nutri-log-name\"><strong>" + esc(name) + (free ? " <span class=\"nutri-badge nutri-badge-soft\">Comida libre</span>" : "") + "</strong><span class=\"muted\" data-region=\"row:" + esc(id) + "\">" + esc(rowMacrosText(entry)) + "</span></div>" +
-      (free ? "<span class=\"nutri-log-nogram\" aria-hidden=\"true\"></span>" : "<label class=\"nutri-field nutri-log-grams\" for=\"log-grams-" + esc(id) + "\">Gramos<input id=\"log-grams-" + esc(id) + "\" type=\"number\" inputmode=\"decimal\" min=\"1\" max=\"3000\" step=\"1\" value=\"" + esc(valueOf(entry.grams)) + "\" data-action=\"log-grams\" data-date=\"" + esc(date) + "\" data-entry-id=\"" + esc(id) + "\" aria-label=\"Gramos de " + esc(name) + "\"></label>") +
+    return "<li class=\"fx-flat nutri-log-row\" data-entry-row=\"" + esc(id) + "\"" + (ui.fresh.indexOf(id) >= 0 ? " data-fresh" : "") + "><div class=\"nutri-log-name\"><strong>" + esc(name) + (free ? " <span class=\"nutri-badge nutri-badge-soft\">Comida libre</span>" : "") + "</strong><span class=\"muted\" data-region=\"row:" + esc(id) + "\">" + esc(rowMacrosText(entry)) + "</span></div>" +
+      (free ? "<span class=\"nutri-log-nogram\" aria-hidden=\"true\"></span>" : "<label class=\"nutri-field nutri-log-grams\" for=\"log-grams-" + esc(id) + "\">Gramos<input id=\"log-grams-" + esc(id) + "\" type=\"number\" inputmode=\"decimal\" min=\"1\" max=\"5000\" step=\"1\" value=\"" + esc(valueOf(entry.grams)) + "\" data-action=\"log-grams\" data-date=\"" + esc(date) + "\" data-entry-id=\"" + esc(id) + "\" aria-label=\"Gramos de " + esc(name) + "\"></label>") +
       "<label class=\"nutri-field nutri-log-meal\" for=\"log-meal-" + esc(id) + "\">Comida<select id=\"log-meal-" + esc(id) + "\" data-action=\"log-meal\" data-date=\"" + esc(date) + "\" data-entry-id=\"" + esc(id) + "\" aria-label=\"Comida de " + esc(name) + "\">" + slotOptionsHTML(meal) + "</select></label>" +
       "<div class=\"nutri-log-actions\">" + (food ? favButton(food, true, id) : "") +
-      "<button class=\"btn nutri-btn-small nutri-btn-danger\" type=\"button\" data-action=\"log-delete\" data-date=\"" + esc(date) + "\" data-entry-id=\"" + esc(id) + "\" aria-label=\"Eliminar " + esc(name) + " del registro\">Eliminar</button></div></li>";
+      "<button class=\"fx-btn nutri-btn-small nutri-btn-danger\" type=\"button\" data-action=\"log-delete\" data-date=\"" + esc(date) + "\" data-entry-id=\"" + esc(id) + "\" aria-label=\"Eliminar " + esc(name) + " del registro\">Eliminar</button></div>" +
+      "<p class=\"nutri-row-error\" id=\"log-err-" + esc(id) + "\" role=\"alert\" hidden></p></li>";
   }
 
   function favButton(food, compact, entryId) {
@@ -2123,14 +2393,19 @@ export function mount(root, ctx) {
   function entriesInner(date) {
     const entries = entriesOf(date);
     if (!entries.length) {
-      return "<div class=\"card nutri-empty\"><h4>El registro está vacío</h4><p>Añade alimentos arriba, copia otro día o vuelve a la propuesta del día para registrar una comida completa.</p><button class=\"btn nutri-btn-ghost\" type=\"button\" data-action=\"nav\" data-view=\"today\">Ver propuesta</button></div>";
+      return "<div class=\"fx-flat nutri-card nutri-empty\"><h4>El registro está vacío</h4><p>Añade alimentos arriba, copia otro día o vuelve a la propuesta del día para registrar una comida completa.</p><button class=\"fx-btn fx-btn-ghost\" type=\"button\" data-action=\"nav\" data-view=\"today\">Ver propuesta</button></div>";
     }
-    return "<div class=\"nutri-log-groups\">" + ALL_SLOTS.map(function (slot) {
+    return ALL_SLOTS.map(function (slot) {
       const rows = entries.filter(function (entry) { return normalizeMeal(entry.meal) === slot; });
       if (!rows.length) return "";
       const total = sumLog(rows);
-      return "<div class=\"card nutri-log-group\"><h4>" + esc(SLOTS[slot].label) + " <span class=\"muted nutri-group-kcal\">" + fmt(total.kcal) + " kcal</span></h4><ul class=\"nutri-log-list\">" + rows.map(function (entry) { return renderLogRow(entry, date); }).join("") + "</ul></div>";
-    }).join("") + "</div>";
+      return "<div class=\"nutri-log-group\" data-flip=\"grp:" + slot + "\"><h4>" + esc(SLOTS[slot].label) + " <span class=\"muted nutri-group-kcal\">" + fmt(total.kcal) + " kcal</span></h4><ul class=\"nutri-log-list\">" + rows.map(function (entry) { return renderLogRow(entry, date); }).join("") + "</ul></div>";
+    }).join("");
+  }
+
+  // Día de origen que se ofrece al copiar: el elegido o, si no hay, el anterior al que se está viendo.
+  function copyFromDate(date) {
+    return validDate(ui.copyFrom) && ui.copyFrom !== date ? ui.copyFrom : shiftDate(date, -1);
   }
 
   function copyInfoInner(from) {
@@ -2145,39 +2420,39 @@ export function mount(root, ctx) {
     const date = logDate();
     const day = dayForDate(ctx, ns, date);
     const summary = summaryForDate(ns, profile(), date, day);
-    const copyFrom = validDate(ui.copyFrom) && ui.copyFrom !== date ? ui.copyFrom : shiftDate(date, -1);
-    const dateControls = "<div class=\"nutri-date-nav\"><button class=\"btn nutri-btn-ghost nutri-btn-small\" type=\"button\" data-action=\"log-shift\" data-by=\"-1\" aria-label=\"Día anterior\">‹</button>" +
+    const copyFrom = copyFromDate(date);
+    const dateControls = "<div class=\"nutri-date-nav\"><button class=\"fx-btn fx-btn-ghost nutri-btn-small\" type=\"button\" data-action=\"log-shift\" data-by=\"-1\" aria-label=\"Día anterior\">‹</button>" +
       "<label class=\"nutri-field nutri-date-field\" for=\"nutri-log-date\">Fecha<input id=\"nutri-log-date\" type=\"date\" value=\"" + esc(date) + "\" data-action=\"log-date\"></label>" +
-      "<button class=\"btn nutri-btn-ghost nutri-btn-small\" type=\"button\" data-action=\"log-shift\" data-by=\"1\" aria-label=\"Día siguiente\">›</button></div>";
+      "<button class=\"fx-btn fx-btn-ghost nutri-btn-small\" type=\"button\" data-action=\"log-shift\" data-by=\"1\" aria-label=\"Día siguiente\">›</button></div>";
     return "<section class=\"nutri-view\" aria-labelledby=\"nutri-log-title\">" +
       sectionHead("Registro real", "nutri-log-title", "Lo que has comido", "Se suma todo lo que añadas. Puedes editar gramos, cambiar la comida o eliminar cada entrada.", dateControls) +
       (date !== currentDate() ? "<p class=\"nutri-callout nutri-callout-soft\">Estás viendo otra fecha (" + esc(dayLabel(day)) + "). Los objetivos se estiman con tu calendario de entrenamiento.</p>" : "") +
-      "<div data-region=\"summary\">" + summaryHTML(summary) + "</div>" +
+      "<div data-region=\"summary\">" + summaryHTML(summary, day) + "</div>" +
       "<div data-region=\"suggest\">" + suggestionInner(date) + "</div>" +
-      "<div class=\"card nutri-quick\"><h3 id=\"nutri-add-title\">Añadir al registro</h3>" +
+      "<div class=\"fx-flat nutri-card nutri-quick\"><h3 id=\"nutri-add-title\">Añadir al registro</h3>" +
       "<label class=\"nutri-field nutri-quick-meal\" for=\"nutri-log-meal\">Añadir a<select id=\"nutri-log-meal\" name=\"meal\" data-action=\"log-meal-pref\">" + slotOptionsHTML(ui.logMeal) + "</select></label>" +
       "<div data-region=\"quick\">" + quickInner() + "</div>" +
       "<form class=\"nutri-form nutri-log-form\" data-form=\"log-add\" aria-labelledby=\"nutri-add-title\" novalidate><h4>Buscar en el catálogo</h4><div class=\"nutri-grid2\">" +
-      "<label class=\"nutri-field\" for=\"nutri-log-food\">Alimento<select id=\"nutri-log-food\" name=\"foodId\">" + foodOptionsHTML("") + "</select></label>" +
-      "<label class=\"nutri-field\" for=\"nutri-log-grams\">Cantidad (g)<input id=\"nutri-log-grams\" name=\"grams\" type=\"number\" inputmode=\"decimal\" min=\"1\" max=\"3000\" step=\"1\" value=\"100\"></label>" +
-      "</div><p class=\"nutri-form-error\" data-form-error role=\"alert\"></p><button class=\"btn\" type=\"submit\">Añadir al registro</button></form></div>" +
-      "<details class=\"card nutri-folds\" data-key=\"free\"" + (ui.open.free ? " open" : "") + "><summary>Comida libre (kcal y macros a mano)</summary>" +
+      "<label class=\"nutri-field\" for=\"nutri-log-food\">Alimento<select id=\"nutri-log-food\" name=\"foodId\" data-region=\"foodopts\">" + foodOptionsHTML("") + "</select></label>" +
+      "<label class=\"nutri-field\" for=\"nutri-log-grams\">Cantidad (g)<input id=\"nutri-log-grams\" name=\"grams\" type=\"number\" inputmode=\"decimal\" min=\"1\" max=\"5000\" step=\"1\" value=\"100\"></label>" +
+      "</div><p class=\"nutri-form-error\" data-form-error role=\"alert\"></p><button class=\"fx-btn fx-btn-gold\" type=\"submit\">Añadir al registro</button></form></div>" +
+      "<details class=\"fx-flat nutri-card nutri-folds\" data-key=\"free\"" + (ui.open.free ? " open" : "") + "><summary>Comida libre (kcal y macros a mano)</summary>" +
       "<form class=\"nutri-form\" data-form=\"free-meal\" aria-label=\"Comida libre\" novalidate><p class=\"muted\">Para algo que no esté en el catálogo, escribe el total de lo que comiste (no por 100 g). Suma a tus totales del día.</p>" +
       "<div class=\"nutri-grid2\"><label class=\"nutri-field\" for=\"free-name\">Nombre (opcional)<input id=\"free-name\" name=\"name\" type=\"text\" maxlength=\"80\" placeholder=\"Comida libre\"></label>" +
       "<label class=\"nutri-field\" for=\"free-meal\">Comida<select id=\"free-meal\" name=\"meal\">" + slotOptionsHTML(ui.logMeal) + "</select></label></div>" +
       "<div class=\"nutri-grid4\"><label class=\"nutri-field\" for=\"free-kcal\">Energía (kcal)<input id=\"free-kcal\" name=\"kcal\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"10000\" step=\"1\"></label>" +
       "<label class=\"nutri-field\" for=\"free-protein\">Proteína (g)<input id=\"free-protein\" name=\"protein\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"1000\" step=\"0.1\"></label>" +
       "<label class=\"nutri-field\" for=\"free-carbs\">Hidratos (g)<input id=\"free-carbs\" name=\"carbs\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"1000\" step=\"0.1\"></label>" +
-      "<label class=\"nutri-field\" for=\"free-fat\">Grasa (g)<input id=\"free-fat\" name=\"fat\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"1000\" step=\"0.1\"></label></div>" +
-      "<p class=\"nutri-form-error\" data-form-error role=\"alert\"></p><button class=\"btn\" type=\"submit\">Añadir comida libre</button></form></details>" +
-      "<details class=\"card nutri-folds\" data-key=\"copy\"" + (ui.open.copy ? " open" : "") + "><summary>Copiar de otro día</summary>" +
+      "<label class=\"nutri-field\" for=\"free-fat\">Grasas (g)<input id=\"free-fat\" name=\"fat\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"1000\" step=\"0.1\"></label></div>" +
+      "<p class=\"nutri-form-error\" data-form-error role=\"alert\"></p><button class=\"fx-btn fx-btn-gold\" type=\"submit\">Añadir comida libre</button></form></details>" +
+      "<details class=\"fx-flat nutri-card nutri-folds\" data-key=\"copy\"" + (ui.open.copy ? " open" : "") + "><summary>Copiar de otro día</summary>" +
       "<form class=\"nutri-form\" data-form=\"copy-day\" aria-label=\"Copiar registro de otro día\" novalidate><p class=\"muted\">Copia todo el registro de un día al " + esc(lowerFirst(displayDate(date))) + ".</p>" +
       "<label class=\"nutri-field nutri-copy-from\" for=\"nutri-copy-from\">Copiar desde<input id=\"nutri-copy-from\" name=\"from\" type=\"date\" value=\"" + esc(copyFrom) + "\" data-action=\"copy-from\"></label>" +
       "<p class=\"muted\" data-region=\"copyinfo\">" + esc(copyInfoInner(copyFrom)) + "</p>" +
       "<p class=\"nutri-form-error\" data-form-error role=\"alert\"></p>" +
-      "<div class=\"nutri-actions\"><button class=\"btn nutri-btn-ghost\" type=\"button\" data-action=\"copy-yesterday\">Copiar de ayer</button><button class=\"btn\" type=\"submit\">Copiar el día elegido</button></div></form></details>" +
+      "<div class=\"nutri-actions\"><button class=\"fx-btn fx-btn-ghost\" type=\"button\" data-action=\"copy-yesterday\">Copiar de ayer</button><button class=\"fx-btn fx-btn-gold\" type=\"submit\">Copiar el día elegido</button></div></form></details>" +
       sectionHead("", "nutri-entries-title", "Registrado el " + lowerFirst(displayDate(date)), "") +
-      "<div data-region=\"entries\">" + entriesInner(date) + "</div>" +
+      "<div class=\"nutri-log-groups\" data-region=\"entries\" data-keyed>" + entriesInner(date) + "</div>" +
       "</section>";
   }
 
@@ -2191,25 +2466,25 @@ export function mount(root, ctx) {
     const todayReal = todayISO();
     const targetsWater = history.map(function (item) { return waterTarget(profile(), dayForDate(ctx, ns, item.date)); });
     const avgWaterTarget = targetsWater.length ? Math.round(targetsWater.reduce(function (a, b) { return a + b; }, 0) / targetsWater.length) : 0;
-    const nav = "<div class=\"nutri-date-nav\"><button class=\"btn nutri-btn-ghost\" type=\"button\" data-action=\"week-shift\" data-by=\"-7\">Semana anterior</button>" +
-      "<button class=\"btn nutri-btn-ghost\" type=\"button\" data-action=\"week-shift\" data-by=\"7\"" + (end >= todayReal ? " disabled" : "") + ">Semana siguiente</button></div>";
+    const nav = "<div class=\"nutri-date-nav\"><button class=\"fx-btn fx-btn-ghost\" type=\"button\" data-action=\"week-shift\" data-by=\"-7\">Semana anterior</button>" +
+      "<button class=\"fx-btn fx-btn-ghost\" type=\"button\" data-action=\"week-shift\" data-by=\"7\"" + (end >= todayReal ? " disabled" : "") + ">Semana siguiente</button></div>";
     let stats = "";
     if (summary.loggedDays) {
-      stats = "<div class=\"grid nutri-summary\">" +
+      stats = "<div class=\"nutri-stats\">" +
         statCard("Calorías (media)", summary.avg.kcal, summary.avgTargets.kcal, "kcal") +
         statCard("Proteína (media)", summary.avg.protein, summary.avgTargets.protein, "g") +
         statCard("Hidratos (media)", summary.avg.carbs, summary.avgTargets.carbs, "g") +
-        statCard("Grasa (media)", summary.avg.fat, summary.avgTargets.fat, "g") +
+        statCard("Grasas (media)", summary.avg.fat, summary.avgTargets.fat, "g") +
         "</div>";
     }
     const water = summary.waterDays
-      ? "<div class=\"card nutri-stat nutri-week-water\"><p class=\"eyebrow\">Agua (media)</p><p class=\"nutri-stat-value\">" + fmt(summary.waterAvg) + "<span> / " + fmt(avgWaterTarget) + " ml</span></p>" + progressBar("Agua media", summary.waterAvg, avgWaterTarget, "ml", "nutri-bar-water") + "<p class=\"muted\">Media de los " + summary.waterDays + (summary.waterDays === 1 ? " día" : " días") + " con agua anotada.</p></div>"
-      : "<div class=\"card nutri-stat nutri-week-water\"><p class=\"eyebrow\">Agua (media)</p><p class=\"muted\">Sin agua anotada esta semana. Usa los botones de «Hoy».</p></div>";
+      ? "<div class=\"fx-flat nutri-card nutri-stat nutri-week-water\"><p class=\"eyebrow\">Agua (media)</p><p class=\"nutri-stat-value\">" + fmt(summary.waterAvg) + "<span> / " + fmt(avgWaterTarget) + " ml</span></p>" + progressBar("Agua media", summary.waterAvg, avgWaterTarget, "ml", "fx-bar-cool nutri-bar-water", "v:week-water") + "<p class=\"muted\">Media de los " + summary.waterDays + (summary.waterDays === 1 ? " día" : " días") + " con agua anotada.</p></div>"
+      : "<div class=\"fx-flat nutri-card nutri-stat nutri-week-water\"><p class=\"eyebrow\">Agua (media)</p><p class=\"muted\">Sin agua anotada esta semana. Usa los botones de «Hoy».</p></div>";
     const rows = history.map(function (item) {
       const day = dayForDate(ctx, ns, item.date);
       const pct = item.targets.kcal > 0 ? clamp(item.kcal / item.targets.kcal * 100, 0, 100) : 0;
       const label = displayDate(item.date);
-      const open = "<button class=\"btn nutri-btn-ghost nutri-btn-small\" type=\"button\" data-action=\"week-open\" data-date=\"" + esc(item.date) + "\" aria-label=\"Ver el registro de " + esc(label) + "\">Ver</button>";
+      const open = "<button class=\"fx-btn fx-btn-ghost nutri-btn-small\" type=\"button\" data-action=\"week-open\" data-date=\"" + esc(item.date) + "\" aria-label=\"Ver el registro de " + esc(label) + "\">Ver</button>";
       const numbers = item.logged
         ? "<td>" + fmt(item.kcal) + " <span class=\"muted\">/ " + fmt(item.targets.kcal) + "</span><span class=\"nutri-minibar\" aria-hidden=\"true\"><span style=\"width:" + Math.round(pct) + "%\"></span></span></td><td>" + fmt(item.protein) + " g</td><td>" + fmt(item.carbs) + " g</td><td>" + fmt(item.fat) + " g</td>"
         : "<td colspan=\"4\" class=\"nutri-nolog\">Sin registro</td>";
@@ -2217,10 +2492,10 @@ export function mount(root, ctx) {
     }).join("");
     return "<section class=\"nutri-view\" aria-labelledby=\"nutri-week-title\">" +
       sectionHead("Semana", "nutri-week-title", "Resumen de 7 días", "Del " + displayDate(start).toLowerCase() + " al " + displayDate(end).toLowerCase() + ". Las medias solo cuentan los días con registro.", nav) +
-      "<div class=\"nutri-week-days card\"><p class=\"nutri-week-count\"><strong>" + summary.loggedDays + " de " + summary.days + "</strong> días con registro</p>" + progressBar("Días con registro", summary.loggedDays, summary.days, "días") + "</div>" +
+      "<div class=\"fx-flat nutri-card nutri-week-days\"><p class=\"nutri-week-count\"><strong>" + summary.loggedDays + " de " + summary.days + "</strong> días con registro</p>" + progressBar("Días con registro", summary.loggedDays, summary.days, "días", "", "v:week-days") + "</div>" +
       (summary.loggedDays ? stats : "<p class=\"nutri-callout nutri-callout-soft\">No hay comidas registradas en estos 7 días. Registra lo que comas en «Registro» para ver tus medias.</p>") +
       water +
-      "<div class=\"card\"><h4>Día a día</h4><div class=\"nutri-table-wrap\" role=\"region\" aria-label=\"Tabla de los últimos 7 días\" tabindex=\"0\"><table class=\"nutri-table nutri-week-table\"><caption class=\"nutri-sr\">Calorías, macros y agua de cada día, con su objetivo de calorías</caption><thead><tr><th scope=\"col\">Día</th><th scope=\"col\">Tipo</th><th scope=\"col\">kcal / objetivo</th><th scope=\"col\">Proteína</th><th scope=\"col\">Hidratos</th><th scope=\"col\">Grasa</th><th scope=\"col\">Agua</th><th scope=\"col\"><span class=\"nutri-sr\">Acción</span></th></tr></thead><tbody>" + rows + "</tbody></table></div></div>" +
+      "<div class=\"fx-flat nutri-card\"><h4>Día a día</h4><div class=\"nutri-table-wrap\" role=\"region\" aria-label=\"Tabla de los últimos 7 días\" tabindex=\"0\"><table class=\"nutri-table nutri-week-table\"><caption class=\"nutri-sr\">Calorías, macros y agua de cada día, con su objetivo de calorías</caption><thead><tr><th scope=\"col\">Día</th><th scope=\"col\">Tipo</th><th scope=\"col\">kcal / objetivo</th><th scope=\"col\">Proteína</th><th scope=\"col\">Hidratos</th><th scope=\"col\">Grasas</th><th scope=\"col\">Agua</th><th scope=\"col\"><span class=\"nutri-sr\">Acción</span></th></tr></thead><tbody>" + rows + "</tbody></table></div></div>" +
       "</section>";
   }
 
@@ -2237,17 +2512,17 @@ export function mount(root, ctx) {
     const search = norm([food.name, food.brand, asArray(food.tags).join(" "), groupLabel(food.group), allergenNames(food.allergens).join(" ")].join(" "));
     const allergenText = allergenNames(food.allergens);
     const traceText = allergenNames(food.traces);
-    return "<article class=\"card nutri-food" + (unsafe ? " nutri-food-unsafe" : "") + (avoided ? " is-avoided" : "") + "\" data-food-item data-group=\"" + esc(food.group) + "\" data-custom=\"" + (isCustom ? "true" : "false") + "\" data-fav=\"" + (fav ? "true" : "false") + "\" data-search=\"" + esc(search) + "\">" +
+    return "<article class=\"fx-flat nutri-card nutri-food" + (unsafe ? " nutri-food-unsafe" : "") + (avoided ? " is-avoided" : "") + "\" data-food-item data-group=\"" + esc(food.group) + "\" data-custom=\"" + (isCustom ? "true" : "false") + "\" data-fav=\"" + (fav ? "true" : "false") + "\" data-search=\"" + esc(search) + "\">" +
       "<div class=\"nutri-food-head\"><div><h4>" + esc(food.name) + "</h4>" + (food.brand ? "<p class=\"muted\">" + esc(food.brand) + "</p>" : "") + "</div>" + favButton(food, false) + "</div>" +
-      "<p class=\"nutri-food-macros\"><strong>" + fmt(food.kcal) + " kcal</strong> por 100 g<span>P " + fmt1(food.protein) + " g · H " + fmt1(food.carbs) + " g · G " + fmt1(food.fat) + " g</span></p>" +
+      "<p class=\"nutri-food-macros\"><strong>" + fmt(food.kcal) + " kcal</strong> por 100 g<span>" + esc(macroLine(food, true)) + "</span></p>" +
       "<div class=\"nutri-badges\"><span class=\"nutri-badge\">" + esc(groupLabel(food.group)) + "</span><span class=\"nutri-badge nutri-badge-soft\">" + esc(roleLabel(food.role)) + "</span><span class=\"nutri-badge nutri-badge-soft\">" + esc(dietLabel(food)) + "</span>" + (food.source === "openfoodfacts" ? "<span class=\"nutri-badge nutri-badge-soft\">Open Food Facts</span>" : "") + (isCustom ? "<span class=\"nutri-badge nutri-badge-soft\">Mío</span>" : "") + "</div>" +
       (allergenText.length ? "<p class=\"nutri-food-allergens\">Contiene: " + esc(allergenText.join(", ")) + "</p>" : "") +
       (traceText.length ? "<p class=\"nutri-food-allergens\">Puede contener trazas de: " + esc(traceText.join(", ")) + "</p>" : "") +
       (unsafe ? "<p class=\"nutri-alert-inline\">No apto para tus alergias: " + esc(allergenNames(conflicts.concat(traceConflicts)).join(", ") || "coincide con lo que has escrito") + ". No se usará en las sugerencias.</p>" : "") +
       (avoided ? "<p class=\"nutri-muted-inline\">Lo has marcado para evitar. No aparecerá en las propuestas.</p>" : "") +
-      "<div class=\"nutri-food-actions\"><button class=\"btn nutri-btn-small\" type=\"button\" data-action=\"toggle-avoid\" data-food-id=\"" + esc(food.id) + "\">" + (avoided ? "Volver a permitir" : "Evitar en propuestas") + "</button>" +
-      (isCustom && food.kind === "unknown" ? "<button class=\"btn nutri-btn-small\" type=\"button\" data-action=\"toggle-dietok\" data-food-id=\"" + esc(food.id) + "\" aria-pressed=\"" + (food.dietOk ? "true" : "false") + "\">Apto para mi dieta</button>" : "") +
-      (isCustom ? "<button class=\"btn nutri-btn-small nutri-btn-danger\" type=\"button\" data-action=\"delete-custom\" data-food-id=\"" + esc(food.id) + "\" aria-label=\"Eliminar " + esc(food.name) + "\">Eliminar</button>" : "") + "</div>" +
+      "<div class=\"nutri-food-actions\"><button class=\"fx-btn nutri-btn-small\" type=\"button\" data-action=\"toggle-avoid\" data-food-id=\"" + esc(food.id) + "\">" + (avoided ? "Volver a permitir" : "Evitar en propuestas") + "</button>" +
+      (isCustom && food.kind === "unknown" ? "<button class=\"fx-btn nutri-btn-small\" type=\"button\" data-action=\"toggle-dietok\" data-food-id=\"" + esc(food.id) + "\" aria-pressed=\"" + (food.dietOk ? "true" : "false") + "\">Apto para mi dieta</button>" : "") +
+      (isCustom ? "<button class=\"fx-btn nutri-btn-small nutri-btn-danger\" type=\"button\" data-action=\"delete-custom\" data-food-id=\"" + esc(food.id) + "\" aria-label=\"Eliminar " + esc(food.name) + "\">Eliminar</button>" : "") + "</div>" +
       "</article>";
   }
 
@@ -2255,7 +2530,7 @@ export function mount(root, ctx) {
 
   function renderBarcodeStatus() {
     const b = ui.barcode;
-    if (b.status === "loading") return "<p class=\"nutri-loading\" role=\"status\">Consultando Open Food Facts…</p>";
+    if (b.status === "loading") return "<div class=\"nutri-loading\" role=\"status\"><p>Consultando Open Food Facts…</p><div class=\"fx-skeleton nutri-sk nutri-sk-title\" aria-hidden=\"true\"></div><div class=\"fx-skeleton nutri-sk\" aria-hidden=\"true\"></div><div class=\"fx-skeleton nutri-sk nutri-sk-short\" aria-hidden=\"true\"></div></div>";
     if (b.status === "found" && b.product) {
       const p = b.product;
       const safety = productSafety(p);
@@ -2269,7 +2544,7 @@ export function mount(root, ctx) {
         : "";
       const traceNames = allergenNames(p.traces);
       return "<div class=\"nutri-product\"><h4>" + esc(p.name) + "</h4><p class=\"muted\">" + esc(p.brand || "Sin marca") + " · " + esc(p.barcode) + "</p>" + alert +
-        "<p class=\"nutri-food-macros\"><strong>" + fmt(p.kcal) + " kcal</strong> por 100 g<span>P " + fmt1(p.protein) + " g · H " + fmt1(p.carbs) + " g · G " + fmt1(p.fat) + " g</span></p>" +
+        "<p class=\"nutri-food-macros\"><strong>" + fmt(p.kcal) + " kcal</strong> por 100 g<span>" + esc(macroLine(p, true)) + "</span></p>" +
         (p.allergens.length ? "<p class=\"nutri-food-allergens\">Contiene: " + esc(allergenNames(p.allergens).join(", ")) + "</p>" : "<p class=\"nutri-food-allergens\">La ficha no declara alérgenos. Compruébalo en el envase.</p>") +
         (traceNames.length ? "<p class=\"nutri-food-allergens\">Puede contener trazas de: " + esc(traceNames.join(", ")) + "</p>" : "") +
         (p.otherAllergens.length || p.otherTraces.length ? "<p class=\"nutri-food-allergens\">Otros avisos de la ficha (sin traducir): " + esc(p.otherAllergens.concat(p.otherTraces).join(", ")) + "</p>" : "") +
@@ -2293,15 +2568,16 @@ export function mount(root, ctx) {
     const catalog = FOODS.slice().sort(function (a, b) { const ga = groupKeys.indexOf(a.group); const gb = groupKeys.indexOf(b.group); return ga === gb ? a.name.localeCompare(b.name, "es") : ga - gb; });
     return "<section class=\"nutri-view\" aria-labelledby=\"nutri-foods-title\">" +
       sectionHead("Despensa", "nutri-foods-title", "Alimentos y etiquetas", "El catálogo es orientativo. Revisa siempre el envase y las etiquetas del producto que compres.") +
-      "<div class=\"card\"><h4>Código de barras</h4><p class=\"muted\">Consulta Open Food Facts. Si el producto no aparece o faltan datos, puedes completarlo a mano con la etiqueta.</p><form data-form=\"barcode-search\" novalidate><label class=\"nutri-field\" for=\"nutri-barcode\">Código de barras (8–14 dígitos)<input id=\"nutri-barcode\" name=\"barcode\" type=\"text\" inputmode=\"numeric\" autocomplete=\"off\" value=\"" + esc(ui.barcode.barcode || "") + "\" maxlength=\"14\"></label><p class=\"nutri-form-error\" data-form-error role=\"alert\"></p><button class=\"btn\" type=\"submit\">Buscar producto</button></form><div data-region=\"barcode\">" + renderBarcodeStatus() + "</div></div>" +
-      "<details class=\"card nutri-folds\" data-key=\"manual\"" + (ui.open.manual ? " open" : "") + "><summary>Añadir un alimento a mano</summary>" + renderFoodForm({ mode: "manual", prefix: "man", heading: "Nuevo alimento", submit: "Guardar en mis alimentos", source: "manual" }) + "</details>" +
+      "<div class=\"fx-flat nutri-card\"><h4>Código de barras</h4><p class=\"muted\">Consulta Open Food Facts. Si el producto no aparece o faltan datos, puedes completarlo a mano con la etiqueta.</p><form class=\"nutri-form\" data-form=\"barcode-search\" aria-label=\"Buscar por código de barras\" novalidate><label class=\"nutri-field\" for=\"nutri-barcode\">Código de barras (8–14 dígitos)<input id=\"nutri-barcode\" name=\"barcode\" type=\"text\" inputmode=\"numeric\" autocomplete=\"off\" value=\"" + esc(ui.barcode.barcode || "") + "\" maxlength=\"14\"></label><p class=\"nutri-form-error\" data-form-error role=\"alert\"></p><button class=\"fx-btn fx-btn-gold\" type=\"submit\">Buscar producto</button></form><div data-region=\"barcode\">" + renderBarcodeStatus() + "</div></div>" +
+      "<details class=\"fx-flat nutri-card nutri-folds\" data-key=\"manual\"" + (ui.open.manual ? " open" : "") + "><summary>Añadir un alimento a mano</summary>" + renderFoodForm({ mode: "manual", prefix: "man", heading: "Nuevo alimento", submit: "Guardar en mis alimentos", source: "manual" }) + "</details>" +
       sectionHead("Mis alimentos", "nutri-custom-title", "Personalizados", "", "<span class=\"nutri-badge\">" + custom.length + "</span>") +
       (custom.length ? "<div class=\"nutri-food-grid\">" + custom.map(function (food) { return renderFoodCard(food, true); }).join("") + "</div>" : "<p class=\"muted\">Todavía no has añadido alimentos. Los productos de código de barras y los manuales aparecerán aquí.</p>") +
       sectionHead("Catálogo base", "nutri-catalog-title", "Alimentos de referencia", "", "<span class=\"nutri-badge\" data-food-count role=\"status\">" + catalog.length + " alimentos</span>") +
       "<div class=\"nutri-food-tools\"><label class=\"nutri-field\" for=\"nutri-food-search\">Buscar<input id=\"nutri-food-search\" type=\"search\" placeholder=\"pollo, avena, tofu…\" value=\"" + esc(ui.foodQuery) + "\" data-action=\"food-search\"></label><label class=\"nutri-field\" for=\"nutri-food-group\">Grupo<select id=\"nutri-food-group\" data-action=\"food-group\"><option value=\"\">Todos</option>" + groupKeys.map(function (group) { return "<option value=\"" + esc(group) + "\"" + selected(ui.foodGroup, group) + ">" + esc(GROUPS[group].label) + "</option>"; }).join("") + "</select></label>" +
       "<label class=\"nutri-inline-check nutri-food-favs\" for=\"nutri-food-favs\"><input id=\"nutri-food-favs\" type=\"checkbox\" data-action=\"food-favs\"" + checked(ui.foodFavs) + "> Solo favoritos</label></div>" +
       "<div class=\"nutri-food-grid\">" + catalog.map(function (food) { return renderFoodCard(food, false); }).join("") + "</div>" +
-      "<p class=\"nutri-source-note\">Fuentes de alérgenos: " + evidenceLinks(["aesan", "efsa"]) + ". Datos de productos: " + evidenceLinks(["off"]) + ". Revisa siempre el etiquetado físico.</p>" +
+      "<p class=\"muted nutri-food-empty\" data-food-empty hidden>Ningún alimento coincide con la búsqueda. Prueba con otra palabra, elige «Todos» en Grupo o desmarca «Solo favoritos».</p>" +
+      "<p class=\"nutri-source-note\">Fuentes de alérgenos: " + sourceList(["aesan", "efsa"]) + "Datos de productos: " + sourceList(["off"]) + "Revisa siempre el etiquetado físico.</p>" +
       "</section>";
   }
 
@@ -2317,15 +2593,16 @@ export function mount(root, ctx) {
     return "<section class=\"nutri-view\" aria-labelledby=\"nutri-targets-title\">" +
       sectionHead("Objetivos", "nutri-targets-title", "Macros según tu carga", "Los valores se calculan con tu peso y el tipo de día. Son orientativos, no una prescripción.") +
       (!hasProfileWeight(ctx) ? "<p class=\"nutri-callout nutri-callout-warning\">Añade tu peso para ajustar los objetivos. Mientras tanto se usa una referencia de 70 kg.</p>" : "") +
-      "<form class=\"card nutri-form\" data-form=\"targets\" aria-label=\"Objetivos de macros\" novalidate><div class=\"nutri-grid3\">" +
+      "<form class=\"fx-flat nutri-card nutri-form\" data-form=\"targets\" aria-label=\"Objetivos de macros\" novalidate><div class=\"nutri-grid3\">" +
       "<label class=\"nutri-field\" for=\"nutri-weight\">Peso (kg)<input id=\"nutri-weight\" name=\"weight\" type=\"number\" inputmode=\"decimal\" min=\"30\" max=\"250\" step=\"0.1\" value=\"" + esc(valueOf(weightValue)) + "\" required aria-required=\"true\"></label>" +
       "<label class=\"nutri-field\" for=\"nutri-goal\">Objetivo<select id=\"nutri-goal\" name=\"goal\">" + optionMap(GOALS, prefs.goal) + "</select></label>" +
       "<fieldset class=\"nutri-fieldset nutri-fieldset-inline\"><legend>Modo</legend><label class=\"nutri-inline-check\" for=\"nutri-mode-auto\"><input id=\"nutri-mode-auto\" type=\"radio\" name=\"targetMode\" value=\"auto\"" + checked(prefs.targetMode !== "manual") + " data-action=\"target-mode\"> Automático</label><label class=\"nutri-inline-check\" for=\"nutri-mode-manual\"><input id=\"nutri-mode-manual\" type=\"radio\" name=\"targetMode\" value=\"manual\"" + checked(prefs.targetMode === "manual") + " data-action=\"target-mode\"> Manual</label></fieldset>" +
-      "</div><div class=\"nutri-grid4 nutri-manual-targets" + (prefs.targetMode === "manual" ? "" : " is-hidden") + "\"><label class=\"nutri-field\" for=\"nutri-target-kcal\">kcal<input id=\"nutri-target-kcal\" name=\"targetKcal\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"8000\" step=\"10\" value=\"" + esc(valueOf(manual.kcal || "")) + "\"></label><label class=\"nutri-field\" for=\"nutri-target-protein\">Proteína (g)<input id=\"nutri-target-protein\" name=\"targetProtein\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"400\" step=\"1\" value=\"" + esc(valueOf(manual.protein || "")) + "\"></label><label class=\"nutri-field\" for=\"nutri-target-carbs\">Hidratos (g)<input id=\"nutri-target-carbs\" name=\"targetCarbs\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"1000\" step=\"1\" value=\"" + esc(valueOf(manual.carbs || "")) + "\"></label><label class=\"nutri-field\" for=\"nutri-target-fat\">Grasa (g)<input id=\"nutri-target-fat\" name=\"targetFat\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"300\" step=\"1\" value=\"" + esc(valueOf(manual.fat || "")) + "\"></label></div>" +
-      "<p class=\"nutri-form-error\" data-form-error role=\"alert\"></p><button class=\"btn\" type=\"submit\">Guardar objetivos</button></form>" +
-      (low || high ? "<p class=\"nutri-callout nutri-callout-warning\">El objetivo calculado queda " + (low ? "por debajo de 1.400 kcal" : "por encima de 4.500 kcal") + ". Revisa el peso, el objetivo y consulta con un profesional de nutrición.</p>" : "") +
-      "<div class=\"card\"><h4>Objetivos por tipo de día</h4><p class=\"muted\">La carga y el tipo de sesión cambian los hidratos. La proteína se mantiene relativamente estable.</p><div class=\"nutri-table-wrap\" role=\"region\" aria-label=\"Tabla de objetivos por tipo de día\" tabindex=\"0\"><table class=\"nutri-table\"><caption class=\"nutri-sr\">Objetivos de macros y agua por tipo de día</caption><thead><tr><th scope=\"col\">Día</th><th scope=\"col\">kcal</th><th scope=\"col\">Proteína</th><th scope=\"col\">Hidratos</th><th scope=\"col\">Grasa</th><th scope=\"col\">Agua</th></tr></thead><tbody>" + Object.keys(DAYS).map(function (day) { const t = targetsFor(profile(), prefs, day); return "<tr" + (day === currentDay() ? " class=\"is-current-day\"" : "") + "><th scope=\"row\">" + esc(DAYS[day].label) + "</th><td>" + fmt(t.kcal) + "</td><td>" + fmt(t.protein) + " g</td><td>" + fmt(t.carbs) + " g</td><td>" + fmt(t.fat) + " g</td><td>" + fmt(waterTarget(profile(), day)) + " ml</td></tr>"; }).join("") + "</tbody></table></div></div>" +
-      "<details class=\"card nutri-folds\" data-key=\"how\"" + (ui.open.how ? " open" : "") + "><summary>Cómo se calculan</summary><p>Proteína aproximada de 1,5–1,8 g/kg, grasa de 0,8–1,0 g/kg e hidratos de 3–7 g/kg según la carga del día. El objetivo de composición ajusta hidratos y grasa de forma moderada. Las kcal se calculan a partir de los macros. El agua se estima en unos 35 ml por kg, con 500 ml más los días de fútbol, partido o fuerza.</p><p>Referencias: " + evidenceLinks(["acsm", "protein", "who"]) + ".</p></details>" +
+      "</div><div class=\"nutri-grid4 nutri-manual-targets" + (prefs.targetMode === "manual" ? "" : " is-hidden") + "\"><label class=\"nutri-field\" for=\"nutri-target-kcal\">kcal<input id=\"nutri-target-kcal\" name=\"targetKcal\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"8000\" step=\"10\" value=\"" + esc(valueOf(manual.kcal || "")) + "\"></label><label class=\"nutri-field\" for=\"nutri-target-protein\">Proteína (g)<input id=\"nutri-target-protein\" name=\"targetProtein\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"400\" step=\"1\" value=\"" + esc(valueOf(manual.protein || "")) + "\"></label><label class=\"nutri-field\" for=\"nutri-target-carbs\">Hidratos (g)<input id=\"nutri-target-carbs\" name=\"targetCarbs\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"1000\" step=\"1\" value=\"" + esc(valueOf(manual.carbs || "")) + "\"></label><label class=\"nutri-field\" for=\"nutri-target-fat\">Grasas (g)<input id=\"nutri-target-fat\" name=\"targetFat\" type=\"number\" inputmode=\"decimal\" min=\"0\" max=\"300\" step=\"1\" value=\"" + esc(valueOf(manual.fat || "")) + "\"></label></div>" +
+      "<div class=\"nutri-targetwarn\" data-region=\"targetwarn\" role=\"status\" aria-live=\"polite\">" + targetWarnHTML(prefs.targetMode === "manual" ? manual : null) + "</div>" +
+      "<p class=\"nutri-form-error\" data-form-error role=\"alert\"></p><button class=\"fx-btn fx-btn-gold\" id=\"nutri-targets-save\" type=\"submit\">Guardar objetivos</button></form>" +
+      (low || high ? "<p class=\"nutri-callout nutri-callout-warning\">El objetivo calculado queda " + (low ? "por debajo de 1.400 kcal" : "por encima de 4.500 kcal") + ". Revisa el peso, el objetivo y consulta con un profesional de la alimentación.</p>" : "") +
+      "<div class=\"fx-flat nutri-card\"><h4>Objetivos por tipo de día</h4><p class=\"muted\">La carga y el tipo de sesión cambian los hidratos. La proteína se mantiene relativamente estable.</p><div class=\"nutri-table-wrap\" role=\"region\" aria-label=\"Tabla de objetivos por tipo de día\" tabindex=\"0\"><table class=\"nutri-table\"><caption class=\"nutri-sr\">Objetivos de macros y agua por tipo de día</caption><thead><tr><th scope=\"col\">Día</th><th scope=\"col\">kcal</th><th scope=\"col\">Proteína</th><th scope=\"col\">Hidratos</th><th scope=\"col\">Grasas</th><th scope=\"col\">Agua</th></tr></thead><tbody>" + Object.keys(DAYS).map(function (day) { const t = targetsFor(profile(), prefs, day); return "<tr" + (day === currentDay() ? " class=\"is-current-day\"" : "") + "><th scope=\"row\">" + esc(DAYS[day].label) + "</th><td>" + fmt(t.kcal) + "</td><td>" + fmt(t.protein) + " g</td><td>" + fmt(t.carbs) + " g</td><td>" + fmt(t.fat) + " g</td><td>" + fmt(waterTarget(profile(), day)) + " ml</td></tr>"; }).join("") + "</tbody></table></div></div>" +
+      "<details class=\"fx-flat nutri-card nutri-folds\" data-key=\"how\"" + (ui.open.how ? " open" : "") + "><summary>Cómo se calculan</summary><p>Proteína aproximada de 1,5–1,8 g/kg, grasa de 0,8–1,0 g/kg e hidratos de 3–7 g/kg según la carga del día. El objetivo de composición ajusta hidratos y grasa de forma moderada. Las kcal se calculan a partir de los macros. El agua se estima en unos 35 ml por kg, con 500 ml más los días de fútbol, partido o fuerza.</p><p>Referencias: " + sourceList(["acsm", "protein", "who"]) + "</p></details>" +
       "<p class=\"nutri-source-note\">Si tienes una condición médica, trastorno alimentario, embarazo o tomas medicación, busca asesoramiento individual.</p>" +
       "</section>";
   }
@@ -2339,16 +2616,16 @@ export function mount(root, ctx) {
       (list.length ? "<div class=\"nutri-supp-list\">" + list.map(function (entry) {
         const meta = SUPPLEMENT_BY_ID[entry.id] || { name: entry.name || "Suplemento personalizado", short: "", dose: "", caution: "", evidence: "" };
         const safeId = esc(entry.id);
-        return "<article class=\"card nutri-supp\"><div class=\"nutri-supp-head\"><div><h4>" + esc(entry.name || meta.name) + "</h4><p class=\"muted\">" + esc(meta.short || "Registro personal") + "</p></div><button class=\"btn nutri-btn-small\" type=\"button\" data-action=\"supplement-toggle\" data-sup-id=\"" + safeId + "\" aria-pressed=\"" + (entry.enabled ? "true" : "false") + "\" aria-label=\"" + (entry.enabled ? "Pausar" : "Activar") + " " + esc(entry.name || meta.name) + "\">" + (entry.enabled ? "Pausar" : "Activar") + "</button></div>" +
+        return "<article class=\"fx-flat nutri-card nutri-supp\"><div class=\"nutri-supp-head\"><div><h4>" + esc(entry.name || meta.name) + "</h4><p class=\"muted\">" + esc(meta.short || "Registro personal") + "</p></div><button class=\"fx-btn nutri-btn-small\" type=\"button\" data-action=\"supplement-toggle\" data-sup-id=\"" + safeId + "\" aria-pressed=\"" + (entry.enabled ? "true" : "false") + "\" aria-label=\"" + (entry.enabled ? "Pausar" : "Activar") + " " + esc(entry.name || meta.name) + "\">" + (entry.enabled ? "Pausar" : "Activar") + "</button></div>" +
           (meta.caution ? "<p class=\"nutri-warning\">" + esc(meta.caution) + "</p>" : "") +
           "<div class=\"nutri-grid2\"><label class=\"nutri-field\" for=\"supp-dose-" + safeId + "\">Dosis o pauta<input id=\"supp-dose-" + safeId + "\" type=\"text\" maxlength=\"120\" value=\"" + esc(entry.dose) + "\" placeholder=\"" + esc(meta.dose || "Según etiqueta") + "\" data-action=\"supplement-dose\" data-sup-id=\"" + safeId + "\"></label><label class=\"nutri-field\" for=\"supp-notes-" + safeId + "\">Notas<input id=\"supp-notes-" + safeId + "\" type=\"text\" maxlength=\"240\" value=\"" + esc(entry.notes) + "\" placeholder=\"Cuándo, por qué, cómo lo toleras\" data-action=\"supplement-notes\" data-sup-id=\"" + safeId + "\"></label></div>" +
-          "<div class=\"nutri-supp-foot\">" + (meta.evidence ? "<span class=\"muted\">" + evidenceLinks([meta.evidence]) + "</span>" : "<span class=\"muted\">Sin ficha de evidencia asociada.</span>") + "<button class=\"btn nutri-btn-small nutri-btn-danger\" type=\"button\" data-action=\"supplement-remove\" data-sup-id=\"" + safeId + "\" aria-label=\"Quitar " + esc(entry.name || meta.name) + "\">Quitar</button></div></article>";
+          "<div class=\"nutri-supp-foot\">" + (meta.evidence ? "<span class=\"muted\">" + sourceList([meta.evidence]) + "</span>" : "<span class=\"muted\">Sin ficha de evidencia asociada.</span>") + "<button class=\"fx-btn nutri-btn-small nutri-btn-danger\" type=\"button\" data-action=\"supplement-remove\" data-sup-id=\"" + safeId + "\" aria-label=\"Quitar " + esc(entry.name || meta.name) + "\">Quitar</button></div></article>";
       }).join("") + "</div>" : "<p class=\"muted\">No has añadido suplementos. Puedes dejarlo vacío: la comida cubre lo principal.</p>") +
       sectionHead("", "nutri-supp-catalog-title", "Añadir del catálogo", "") + "<div class=\"nutri-supp-catalog\">" + SUPPLEMENTS.filter(function (meta) { return !list.some(function (entry) { return entry.id === meta.id; }); }).map(function (meta) {
-        return "<article class=\"card nutri-supp-mini\"><h4>" + esc(meta.name) + "</h4><p class=\"muted\">" + esc(meta.short) + "</p><p class=\"nutri-supp-dose\">" + esc(meta.dose) + "</p><button class=\"btn nutri-btn-small\" type=\"button\" data-action=\"supplement-add\" data-sup-id=\"" + esc(meta.id) + "\" aria-label=\"Añadir " + esc(meta.name) + "\">Añadir</button></article>";
+        return "<article class=\"fx-flat nutri-card nutri-supp-mini\"><h4>" + esc(meta.name) + "</h4><p class=\"muted\">" + esc(meta.short) + "</p><p class=\"nutri-supp-dose\">" + esc(meta.dose) + "</p><button class=\"fx-btn nutri-btn-small\" type=\"button\" data-action=\"supplement-add\" data-sup-id=\"" + esc(meta.id) + "\" aria-label=\"Añadir " + esc(meta.name) + "\">Añadir</button></article>";
       }).join("") + "</div>" +
-      "<details class=\"card nutri-folds\" data-key=\"supp-custom\"" + (ui.open["supp-custom"] ? " open" : "") + "><summary>Añadir otro suplemento</summary><form class=\"nutri-form\" data-form=\"supplement-custom\" aria-label=\"Añadir otro suplemento\" novalidate><div class=\"nutri-grid2\"><label class=\"nutri-field\" for=\"nutri-custom-supp\">Nombre<input id=\"nutri-custom-supp\" name=\"name\" type=\"text\" maxlength=\"100\" required aria-required=\"true\"></label><label class=\"nutri-field\" for=\"nutri-custom-supp-dose\">Dosis o pauta<input id=\"nutri-custom-supp-dose\" name=\"dose\" type=\"text\" maxlength=\"120\"></label></div><label class=\"nutri-field\" for=\"nutri-custom-supp-notes\">Notas<textarea id=\"nutri-custom-supp-notes\" name=\"notes\" rows=\"2\" maxlength=\"240\"></textarea></label><p class=\"nutri-form-error\" data-form-error role=\"alert\"></p><button class=\"btn\" type=\"submit\">Añadir suplemento</button></form></details>" +
-      "<p class=\"nutri-source-note\">Evidencia: " + evidenceLinks(["ais", "creatine", "caffeine"]) + ". La evidencia no convierte un suplemento en necesario.</p>" +
+      "<details class=\"fx-flat nutri-card nutri-folds\" data-key=\"supp-custom\"" + (ui.open["supp-custom"] ? " open" : "") + "><summary>Añadir otro suplemento</summary><form class=\"nutri-form\" data-form=\"supplement-custom\" aria-label=\"Añadir otro suplemento\" novalidate><div class=\"nutri-grid2\"><label class=\"nutri-field\" for=\"nutri-custom-supp\">Nombre<input id=\"nutri-custom-supp\" name=\"name\" type=\"text\" maxlength=\"100\" required aria-required=\"true\"></label><label class=\"nutri-field\" for=\"nutri-custom-supp-dose\">Dosis o pauta<input id=\"nutri-custom-supp-dose\" name=\"dose\" type=\"text\" maxlength=\"120\"></label></div><label class=\"nutri-field\" for=\"nutri-custom-supp-notes\">Notas<textarea id=\"nutri-custom-supp-notes\" name=\"notes\" rows=\"2\" maxlength=\"240\"></textarea></label><p class=\"nutri-form-error\" data-form-error role=\"alert\"></p><button class=\"fx-btn fx-btn-gold\" type=\"submit\">Añadir suplemento</button></form></details>" +
+      "<p class=\"nutri-source-note\">Evidencia: " + sourceList(["ais", "creatine", "caffeine"]) + "La evidencia no convierte un suplemento en necesario.</p>" +
       "</section>";
   }
 
@@ -2359,14 +2636,15 @@ export function mount(root, ctx) {
     const draft = ui.draft;
     const titles = ["Disponibilidad", "Alergias y gustos", "Objetivos y suplementos"];
     return "<section class=\"nutri-view nutri-onboard\" aria-labelledby=\"nutri-onboard-title\">" +
-      "<div class=\"nutri-onboard-head\"><p class=\"eyebrow\">" + (ui.onboardEditing ? "Preferencias" : "Primeros pasos") + "</p><h3 id=\"nutri-onboard-title\" tabindex=\"-1\">" + (ui.onboardEditing ? "Ajusta tu nutrición" : "Configura tu nutrición") + "</h3><p class=\"muted\">Tres pasos cortos. Podrás cambiarlo después. Nada de esto es una pauta médica.</p></div>" +
-      "<ol class=\"nutri-steps\" aria-label=\"Progreso de configuración\">" + titles.map(function (title, index) {
+      "<div class=\"nutri-onboard-head\"><p class=\"eyebrow\">" + (ui.onboardEditing ? "Preferencias" : "Primeros pasos") + "</p><h3 id=\"nutri-onboard-title\" tabindex=\"-1\">" + (ui.onboardEditing ? "Ajusta tu alimentación" : "Configura tu alimentación") + "</h3><p class=\"muted\">Tres pasos cortos. Podrás cambiarlo después. Nada de esto es una pauta médica.</p></div>" +
+      progressBar("Progreso de la configuración", step + 1, 3, "pasos", "nutri-onb-bar", "v:onb") +
+      "<ol class=\"nutri-steps\" aria-label=\"Pasos de la configuración\">" + titles.map(function (title, index) {
         return "<li" + (index === step ? " aria-current=\"step\" class=\"is-active\"" : index < step ? " class=\"is-done\"" : "") + "><span aria-hidden=\"true\">" + (index + 1) + "</span>" + esc(title) + (index === step ? "<span class=\"nutri-sr\"> (paso actual, " + (index + 1) + " de 3)</span>" : "") + "</li>";
       }).join("") + "</ol>" +
-      (ui.onboardError ? "<p class=\"nutri-callout nutri-callout-warning\" role=\"alert\">" + esc(ui.onboardError) + "</p>" : "") +
+      (ui.onboardError ? "<p class=\"nutri-callout nutri-callout-warning\" id=\"nutri-onb-error\" role=\"alert\" tabindex=\"-1\">" + esc(ui.onboardError) + "</p>" : "") +
       (step === 0 ? renderOnboardStep0(draft) : step === 1 ? renderOnboardStep1(draft) : renderOnboardStep2(draft)) +
-      "<div class=\"nutri-onboard-actions\">" + (step > 0 ? "<button class=\"btn nutri-btn-ghost\" type=\"button\" data-action=\"onb-back\">Atrás</button>" : "<span></span>") + "<div class=\"nutri-actions-right\">" + (ui.onboardEditing ? "<button class=\"btn nutri-btn-ghost\" type=\"button\" data-action=\"onb-cancel\">Cancelar</button>" : "") + (step < 2 ? "<button class=\"btn\" type=\"button\" data-action=\"onb-next\">Continuar</button>" : "<button class=\"btn\" type=\"button\" data-action=\"onb-finish\">" + (ui.onboardEditing ? "Guardar preferencias" : "Crear mi plan") + "</button>") + "</div></div>" +
-      "<p class=\"nutri-source-note\">Alergias: " + evidenceLinks(["aesan", "efsa"]) + ". Si tienes una alergia grave, sigue tu plan médico y lleva la medicación indicada.</p>" +
+      "<div class=\"nutri-onboard-actions\">" + (step > 0 ? "<button class=\"fx-btn fx-btn-ghost\" type=\"button\" data-action=\"onb-back\">Atrás</button>" : "<span></span>") + "<div class=\"nutri-actions-right\">" + (ui.onboardEditing ? "<button class=\"fx-btn fx-btn-ghost\" type=\"button\" data-action=\"onb-cancel\">Cancelar</button>" : "") + (step < 2 ? "<button class=\"fx-btn fx-btn-gold\" type=\"button\" data-action=\"onb-next\">Continuar</button>" : "<button class=\"fx-btn fx-btn-gold\" type=\"button\" data-action=\"onb-finish\">" + (ui.onboardEditing ? "Guardar preferencias" : "Crear mi plan") + "</button>") + "</div></div>" +
+      "<p class=\"nutri-source-note\">Alergias: " + sourceList(["aesan", "efsa"]) + "Si tienes una alergia grave, sigue tu plan médico y lleva la medicación indicada.</p>" +
       "</section>";
   }
 
@@ -2400,7 +2678,7 @@ export function mount(root, ctx) {
       "<fieldset class=\"nutri-fieldset\"><legend>Alergias e intolerancias</legend><p class=\"muted\">Selecciona lo que deba evitarse por seguridad. El plan excluye esos alérgenos de las comidas y de los cambios sugeridos.</p><div class=\"nutri-choice-grid nutri-choice-grid-wide\">" + checkCards("onb-allergens", ALLERGENS, draft.allergens, { idPrefix: "onb-allergen" }) + "</div>" +
       "<label class=\"nutri-field\" for=\"onb-custom-allergies\">Otras alergias o intolerancias (texto libre)<textarea id=\"onb-custom-allergies\" name=\"onb-custom-allergies\" rows=\"2\" maxlength=\"300\" placeholder=\"Ejemplo: kiwi, mostaza, frutos rojos y látex\">" + esc(draft.customAllergies) + "</textarea></label>" +
       "<p class=\"muted\">Sepáralas con comas, punto y coma, «y» o «/». Cada una se compara palabra a palabra con el nombre, los ingredientes y los alérgenos de cada alimento.</p>" +
-      "<p class=\"nutri-callout nutri-callout-warning\"><strong>Importante:</strong> el filtro automático es una ayuda, no una garantía. Revisa siempre la etiqueta, evita la contaminación cruzada y consulta a un profesional si tu alergia es grave. Fuentes: " + evidenceLinks(["aesan", "efsa"]) + ".</p></fieldset>" +
+      "<p class=\"nutri-callout nutri-callout-warning\"><strong>Importante:</strong> el filtro automático es una ayuda, no una garantía. Revisa siempre la etiqueta, evita la contaminación cruzada y consulta a un profesional si tu alergia es grave. Fuentes: " + sourceList(["aesan", "efsa"]) + "</p></fieldset>" +
       "<fieldset class=\"nutri-fieldset\"><legend>Lo que prefieres evitar</legend><p class=\"muted\">Por gusto o costumbre, no por alergia. Esto solo reduce las sugerencias.</p><div class=\"nutri-check-row\">" + checkCards("onb-avoid", avoidItems, draft.avoidTags, { idPrefix: "onb-avoid" }) + "</div></fieldset>" +
       "<fieldset class=\"nutri-fieldset\"><legend>Lo que te gusta</legend><p class=\"muted\">Se usa para dar prioridad, no para excluir.</p><div class=\"nutri-check-row\">" + checkCards("onb-like", likeItems, draft.likeTags, { idPrefix: "onb-like" }) + "</div></fieldset>" +
       "<p class=\"nutri-source-note\">Si un alimento te sienta mal, márcalo también como evitado en Alimentos.</p>" +
@@ -2413,7 +2691,7 @@ export function mount(root, ctx) {
       "<div class=\"nutri-grid2\"><label class=\"nutri-field\" for=\"onb-weight\">Peso (kg)<input id=\"onb-weight\" name=\"onb-weight\" type=\"number\" inputmode=\"decimal\" min=\"30\" max=\"250\" step=\"0.1\" value=\"" + esc(valueOf(draft.weight)) + "\" required aria-required=\"true\"></label><fieldset class=\"nutri-fieldset\"><legend>Objetivo</legend><div class=\"nutri-choice-grid\">" + radioCards("onb-goal", GOALS, draft.goal) + "</div></fieldset></div>" +
       "<fieldset class=\"nutri-fieldset\"><legend>Suplementos que usas o quieres revisar</legend><p class=\"muted\">Opcional. No se añaden macros al plan. Puedes cambiar dosis y notas después.</p><div class=\"nutri-choice-grid nutri-choice-grid-wide\">" + checkCards("onb-supplements", supplementItems, draft.supplements, { idPrefix: "onb-supp" }) + "</div></fieldset>" +
       "<label class=\"nutri-choice nutri-choice-check\" for=\"onb-ack\"><input id=\"onb-ack\" type=\"checkbox\" name=\"onb-ack\"" + checked(draft.ack) + "><span><strong>Entiendo que este plan es orientativo</strong><small>No sustituye una consulta médica o dietética. Si tengo una alergia, condición médica o trastorno alimentario, buscaré asesoramiento individual.</small></span></label>" +
-      "<p class=\"nutri-callout\"><strong>Suplementos:</strong> no son obligatorios. La creatina y la cafeína tienen buena evidencia en rendimiento, pero no son necesarias para todo el mundo. Evita combinar dosis altas sin supervisión. " + evidenceLinks(["ais", "creatine", "caffeine"]) + "</p>" +
+      "<p class=\"nutri-callout\"><strong>Suplementos:</strong> no son obligatorios. La creatina y la cafeína tienen buena evidencia en rendimiento, pero no son necesarias para todo el mundo. Evita combinar dosis altas sin supervisión. Fuentes: " + sourceList(["ais", "creatine", "caffeine"]) + "</p>" +
       "</div>";
   }
 
@@ -2421,52 +2699,91 @@ export function mount(root, ctx) {
 
   const NAV_ITEMS = [["today", "Hoy"], ["log", "Registro"], ["week", "Semana"], ["foods", "Alimentos"], ["targets", "Objetivos"], ["supplements", "Suplementos"], ["prefs", "Preferencias"]];
 
+  // Las pestañas se crean una sola vez: syncNav() solo cambia la activa y desliza el indicador.
   function navHTML() {
-    return NAV_ITEMS.map(function (item) {
-      const active = ui.view === item[0];
+    return "<span class=\"nutri-nav-ind\" aria-hidden=\"true\"></span>" + NAV_ITEMS.map(function (item) {
       const action = item[0] === "prefs" ? "edit-prefs" : "nav";
+      const active = action === "nav" && ui.view === item[0];
       return "<button class=\"nutri-nav-btn" + (active ? " is-active" : "") + "\" type=\"button\" data-action=\"" + action + "\"" + (action === "nav" ? " data-view=\"" + item[0] + "\"" : "") + (active ? " aria-current=\"page\"" : "") + ">" + esc(item[1]) + "</button>";
     }).join("");
   }
 
+  // El indicador mide y coloca la pestaña activa (las pestañas pueden saltar de línea).
+  function placeIndicator(active) {
+    const ind = els.nav ? els.nav.querySelector(".nutri-nav-ind") : null;
+    if (!ind) return;
+    if (!active || els.nav.hidden || !active.offsetWidth) { ind.classList.remove("is-ready"); return; }
+    ind.style.width = active.offsetWidth + "px";
+    ind.style.height = active.offsetHeight + "px";
+    ind.style.transform = "translate(" + active.offsetLeft + "px, " + active.offsetTop + "px)";
+    if (!ind.classList.contains("is-ready")) {
+      const ready = function () { if (mounted && ind.isConnected !== false) ind.classList.add("is-ready"); };
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(ready); else ready();
+    }
+  }
+
+  function syncNav() {
+    if (!els.nav) return;
+    let active = null;
+    const buttons = els.nav.querySelectorAll(".nutri-nav-btn");
+    for (let i = 0; i < buttons.length; i += 1) {
+      const on = buttons[i].getAttribute("data-view") === ui.view;
+      buttons[i].classList.toggle("is-active", on);
+      if (on) { buttons[i].setAttribute("aria-current", "page"); active = buttons[i]; }
+      else buttons[i].removeAttribute("aria-current");
+    }
+    els.navActive = active;
+    placeIndicator(active);
+  }
+
+  function observeNav() {
+    if (navObserver) { navObserver.disconnect(); navObserver = null; }
+    if (typeof ResizeObserver !== "function" || !els.nav) return;
+    navObserver = new ResizeObserver(function () { if (mounted) placeIndicator(els.navActive); });
+    navObserver.observe(els.nav);
+    const buttons = els.nav.querySelectorAll(".nutri-nav-btn");
+    for (let i = 0; i < buttons.length; i += 1) navObserver.observe(buttons[i]);
+  }
+
+  // M1: la fecha y el tipo de día ya los muestra el encabezado de la app; aquí solo el título y los anillos.
   function headHTML() {
     const onboarding = ui.view === "onboarding";
-    return "<div><p class=\"eyebrow\">Nutrición</p><h2 id=\"nutri-title\" tabindex=\"-1\">" + (onboarding ? "Empieza por aquí" : "Comer para rendir") + "</h2><p class=\"nutri-context\">" + esc(displayDate(currentDate())) + " · " + esc(dayLabel(currentDay())) + "</p></div>" +
-      (onboarding ? "" : "<div data-region=\"topstats\">" + topStats(currentSummary()) + "</div>");
+    return "<div class=\"nutri-head-title\"><p class=\"eyebrow\">" + (onboarding ? "Configuración" : "Plan orientativo") + "</p><h2 id=\"nutri-title\" tabindex=\"-1\">" + (onboarding ? "Empieza por aquí" : "Comer para rendir") + "</h2></div>" +
+      (onboarding ? "" : "<div class=\"nutri-head-rings\" data-region=\"topstats\">" + topStats(currentSummary()) + "</div>");
   }
 
   // Avisos: error de guardado, confirmación pendiente y último aviso (con «Deshacer»).
   function noticeHTML() {
     let html = "";
     if (ui.saveError) {
-      html += "<div class=\"nutri-notice nutri-notice-warning\" role=\"alert\">No se pudo guardar en este dispositivo. Los cambios siguen en pantalla; exporta una copia desde Mi perfil.</div>";
+      html += "<div class=\"nutri-notice nutri-notice-warning\" role=\"alert\"><span><strong>No se ha guardado.</strong> El dispositivo no deja guardar los datos (¿poco espacio o modo privado?). Los cambios siguen en pantalla, pero se perderán al cerrar la aplicación. Exporta una copia desde Mi perfil.</span></div>";
     }
     if (ui.confirm) {
-      html += "<div class=\"card nutri-confirm\" role=\"alertdialog\" aria-labelledby=\"nutri-confirm-title\" aria-describedby=\"nutri-confirm-text\"><p class=\"nutri-confirm-title\" id=\"nutri-confirm-title\">" + esc(ui.confirm.title) + "</p><p id=\"nutri-confirm-text\">" + esc(ui.confirm.text) + "</p><div class=\"nutri-actions\"><button class=\"btn nutri-btn-ghost\" type=\"button\" id=\"nutri-confirm-cancel\" data-action=\"confirm-cancel\">Cancelar</button>" +
-        ui.confirm.choices.map(function (choice) { return "<button class=\"btn" + (choice.danger ? " nutri-btn-danger" : "") + "\" type=\"button\" data-action=\"confirm-choice\" data-key=\"" + esc(choice.id) + "\">" + esc(choice.label) + "</button>"; }).join("") + "</div></div>";
+      html += "<div class=\"fx-flat nutri-card nutri-confirm\" role=\"alertdialog\" aria-labelledby=\"nutri-confirm-title\" aria-describedby=\"nutri-confirm-text\"><p class=\"nutri-confirm-title\" id=\"nutri-confirm-title\">" + esc(ui.confirm.title) + "</p><p id=\"nutri-confirm-text\">" + esc(ui.confirm.text) + "</p><div class=\"nutri-actions\"><button class=\"fx-btn fx-btn-ghost\" type=\"button\" id=\"nutri-confirm-cancel\" data-action=\"confirm-cancel\">Cancelar</button>" +
+        ui.confirm.choices.map(function (choice) { return "<button class=\"fx-btn" + (choice.danger ? " nutri-btn-danger" : " fx-btn-gold") + "\" type=\"button\" data-action=\"confirm-choice\" data-key=\"" + esc(choice.id) + "\">" + esc(choice.label) + "</button>"; }).join("") + "</div></div>";
     }
     if (ui.notice) {
-      html += "<div class=\"nutri-notice nutri-notice-" + esc(ui.notice.type) + "\"><span>" + esc(ui.notice.text) + "</span>" + (ui.undo ? "<button class=\"btn nutri-btn-ghost nutri-btn-small\" type=\"button\" data-action=\"undo\">Deshacer</button>" : "") + "</div>";
+      html += "<div class=\"nutri-notice nutri-notice-" + esc(ui.notice.type) + "\"><span>" + esc(ui.notice.text) + "</span>" + (ui.undo ? "<button class=\"fx-btn fx-btn-ghost nutri-btn-small\" type=\"button\" data-action=\"undo\">Deshacer</button>" : "") + "</div>";
     }
     return html;
   }
 
   function shellHTML(head, nav, notice, main) {
     return "<section class=\"nutrition\" aria-labelledby=\"nutri-title\" data-view=\"" + esc(ui.view) + "\">" +
-      "<div class=\"nutri-head\" data-part=\"head\">" + head + "</div>" +
-      "<nav class=\"nutri-nav\" data-part=\"nav\" aria-label=\"Secciones de nutrición\"" + (ui.view === "onboarding" ? " hidden" : "") + ">" + nav + "</nav>" +
+      "<div class=\"fx-glass nutri-head\" data-part=\"head\">" + head + "</div>" +
+      "<nav class=\"nutri-nav\" data-part=\"nav\" aria-label=\"Secciones de alimentación\"" + (ui.view === "onboarding" ? " hidden" : "") + ">" + nav + "</nav>" +
       "<div class=\"nutri-live\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"></div>" +
       "<div class=\"nutri-notices\" data-part=\"notice\">" + notice + "</div>" +
       "<div class=\"nutri-main\" data-part=\"main\">" + main + "</div>" +
-      "<div class=\"nutri-footer\" role=\"note\"><p><strong>Seguridad:</strong> plan orientativo. No sustituye asesoramiento médico o dietético. Revisa etiquetas y alérgenos; si tienes una alergia grave, sigue tu plan médico.</p><p class=\"muted\">Fuentes: " + evidenceLinks(["uefa", "acsm", "protein", "off"]) + ". Los datos pueden estar incompletos o cambiar.</p></div>" +
+      "<div class=\"nutri-footer\" role=\"note\"><p><strong>Seguridad:</strong> plan orientativo. No sustituye asesoramiento médico o dietético. Revisa etiquetas y alérgenos; si tienes una alergia grave, sigue tu plan médico.</p><p class=\"muted\">Fuentes: " + sourceList(["uefa", "acsm", "protein", "off"]) + "Los datos pueden estar incompletos o cambiar.</p></div>" +
       "</section>";
   }
 
-  // Crea la estructura una sola vez: la región viva (aria-live) no se vuelve a crear, así que
-  // los lectores de pantalla anuncian los avisos. Devuelve false si no hay un DOM real.
+  // Crea la estructura una sola vez: la región viva (aria-live) y las pestañas no se vuelven a crear.
+  // Devuelve false si no hay un DOM real (pruebas): entonces se pinta todo de una pasada.
   function ensureShell() {
     if (els.section && typeof root.contains === "function" && root.contains(els.section)) return true;
-    root.innerHTML = shellHTML("", "", "", "");
+    root.innerHTML = shellHTML("", navHTML(), "", "");
     const first = root.firstElementChild;
     if (!first || typeof first.getAttribute !== "function") { els.section = null; return false; }
     els.section = first;
@@ -2476,7 +2793,11 @@ export function mount(root, ctx) {
     els.notice = part("notice");
     els.main = part("main");
     els.live = first.querySelector(".nutri-live");
-    return !!(els.head && els.nav && els.notice && els.main && els.live);
+    els.headMode = "";
+    els.navActive = null;
+    const ok = !!(els.head && els.nav && els.notice && els.main && els.live);
+    if (ok) observeNav();
+    return ok;
   }
 
   function viewHTML() {
@@ -2492,6 +2813,8 @@ export function mount(root, ctx) {
   }
 
   // --- Foco y regiones --------------------------------------------------------------------------
+
+  function cssAttr(value) { return String(value).replace(/["\\]/g, "\\$&"); }
 
   function focusKeyOf(element) {
     if (!element || typeof element.getAttribute !== "function") return "";
@@ -2521,7 +2844,20 @@ export function mount(root, ctx) {
     return true;
   }
 
-  function restoreFocus(saved, fallbackSelector) {
+  // Devuelve el primer selector de la lista que exista y se pueda enfocar.
+  function firstFocusable(selectors) {
+    const list = (Array.isArray(selectors) ? selectors : [selectors]).filter(Boolean);
+    for (let i = 0; i < list.length; i += 1) {
+      let found = null;
+      try { found = root.querySelector(list[i]); } catch (error) { found = null; }
+      if (found && !found.disabled && !found.hidden) return found;
+    }
+    return null;
+  }
+
+  // A2: si el elemento enfocado ya no existe, el foco pasa al siguiente candidato y, como último
+  // recurso, al título de la sección (nunca se pierde en el <body>).
+  function restoreFocus(saved, fallback) {
     let target = null;
     if (saved) {
       const candidates = root.querySelectorAll("button, input, select, textarea, summary, a, [tabindex]");
@@ -2529,7 +2865,11 @@ export function mount(root, ctx) {
         if (focusKeyOf(candidates[i]) === saved.key && !candidates[i].disabled && !candidates[i].hidden) { target = candidates[i]; break; }
       }
     }
-    if (!target && fallbackSelector) target = root.querySelector(fallbackSelector);
+    if (!target && fallback) target = firstFocusable(fallback);
+    if (!target && saved) {
+      const active = typeof document !== "undefined" ? document.activeElement : null;
+      if (!active || active === document.body || !root.contains(active)) target = firstFocusable(".nutri-main [tabindex=\"-1\"]");
+    }
     if (!target) return;
     focusElement(target);
     if (saved && saved.start !== null && saved.start !== undefined && target.setSelectionRange && typeof document !== "undefined" && target === document.activeElement) {
@@ -2537,7 +2877,16 @@ export function mount(root, ctx) {
     }
   }
 
-  // Renderiza todo. `focus` (selector) fuerza el foco; si no, se conserva el elemento activo.
+  // En onboarding, el campo con error se marca como no válido y se asocia al mensaje.
+  function markOnboardInvalid() {
+    if (ui.view !== "onboarding" || !ui.onboardError || !ui.onboardField) return;
+    const field = root.querySelector("[name=\"" + cssAttr(ui.onboardField) + "\"]");
+    if (!field) return;
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", "nutri-onb-error");
+  }
+
+  // Renderiza todo. `focus` (selector o lista) fuerza el foco; si no, se conserva el elemento activo.
   function render(options) {
     if (!mounted) return;
     options = options || {};
@@ -2546,13 +2895,21 @@ export function mount(root, ctx) {
       return;
     }
     const saved = options.focus ? null : captureFocus();
+    const onboarding = ui.view === "onboarding";
+    planCache = null;
     els.section.setAttribute("data-view", ui.view);
-    els.head.innerHTML = headHTML();
-    els.nav.hidden = ui.view === "onboarding";
-    els.nav.innerHTML = ui.view === "onboarding" ? "" : navHTML();
-    els.notice.innerHTML = noticeHTML();
+    // La cabecera solo se rehace al entrar o salir de la configuración; los anillos se actualizan aparte.
+    const mode = onboarding ? "o" : "n";
+    if (els.headMode !== mode) { els.headMode = mode; els.head.innerHTML = headHTML(); }
+    else if (!onboarding) { const rings = regionElement("topstats"); if (rings) setHTML(rings, topStats(currentSummary())); }
+    els.nav.hidden = onboarding;
+    syncNav();
+    refreshNotice();
     els.main.innerHTML = viewHTML();
     if (ui.view === "foods") applyFoodFilter();
+    markOnboardInvalid();
+    markReveal();
+    animateAll();
     if (options.focus) restoreFocus(null, options.focus);
     else restoreFocus(saved, options.fallback);
   }
@@ -2563,19 +2920,31 @@ export function mount(root, ctx) {
     return null;
   }
 
+  function planNow() { return planCache || (planCache = currentPlan()); }
+
   function regionHTML(name) {
     if (name === "topstats") return topStats(currentSummary());
     if (name === "summary") {
       const date = ui.view === "log" ? logDate() : currentDate();
       const day = ui.view === "log" ? dayForDate(ctx, ns, date) : currentDay();
-      return summaryHTML(summaryForDate(ns, profile(), date, day));
+      return summaryHTML(summaryForDate(ns, profile(), date, day), day);
     }
     if (name === "suggest") return suggestionInner(ui.view === "log" ? logDate() : currentDate());
     if (name === "hydration") return hydrationInner();
     if (name === "entries") return entriesInner(logDate());
     if (name === "quick") return quickInner();
-    if (name === "copyinfo") return esc(copyInfoInner(ui.copyFrom));
+    if (name === "foodopts") { const select = regionElement("foodopts"); return foodOptionsHTML(select ? select.value : ""); }
+    if (name === "copyinfo") return esc(copyInfoInner(copyFromDate(logDate())));
     if (name === "barcode") return renderBarcodeStatus();
+    if (name === "targetwarn") return targetWarnHTML(readManualTargets());
+    if (name === "planwhy") return planWhyHTML(planNow());
+    if (name === "plan") return planNow().meals.map(function (meal, index) { return renderMealCard(meal, index); }).join("");
+    if (name === "plantotal") return renderPlanTotal(planNow());
+    if (name.indexOf("meal:") === 0) {
+      const plan = planNow();
+      const index = plan.meals.findIndex(function (meal) { return meal.slot === name.slice(5); });
+      return index >= 0 ? mealInner(plan.meals[index], index) : null;
+    }
     if (name.indexOf("row:") === 0) {
       const id = name.slice(4);
       const entry = entriesOf(logDate()).filter(function (item) { return String(item.id) === id; })[0];
@@ -2584,15 +2953,59 @@ export function mount(root, ctx) {
     return null;
   }
 
+  // Zona con elementos con clave (grupos del registro): se conservan los que no cambian y se animan
+  // con FLIP los que se mueven, aparecen o desaparecen.
+  function patchKeyed(container, html) {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    const incoming = Array.prototype.slice.call(template.content.children);
+    flip(container, function () {
+      const existing = {};
+      Array.prototype.slice.call(container.children).forEach(function (child) {
+        const key = child.getAttribute("data-flip");
+        if (key) existing[key] = child; else container.removeChild(child);
+      });
+      let previous = null;
+      incoming.forEach(function (node) {
+        const key = node.getAttribute("data-flip");
+        let current = key ? existing[key] : null;
+        if (current) {
+          if (current.innerHTML !== node.innerHTML) current.innerHTML = node.innerHTML;
+          delete existing[key];
+        } else current = node;
+        const reference = previous ? previous.nextSibling : container.firstChild;
+        if (current !== reference) container.insertBefore(current, reference);
+        previous = current;
+      });
+      Object.keys(existing).forEach(function (key) { container.removeChild(existing[key]); });
+    });
+  }
+
   // Actualiza solo las zonas indicadas (sin tocar el resto de la vista ni el foco).
   function updateRegions(names, fallback) {
+    if (!mounted) return;
+    if (!els.section) { render(); return; }
     const saved = captureFocus();
+    planCache = null;
+    let changed = false;
     names.forEach(function (name) {
       const element = regionElement(name);
       const html = element ? regionHTML(name) : null;
-      if (element && html !== null) element.innerHTML = html;
+      if (!element || html === null) return;
+      if (element.hasAttribute("data-keyed") && hasDom && typeof flip === "function") { patchKeyed(element, html); changed = true; }
+      else if (setHTML(element, html)) changed = true;
     });
+    planCache = null;
+    refreshNotice();
+    if (changed) animateAll();
     restoreFocus(saved, fallback);
+  }
+
+  // Solo avisos (confirmaciones, errores de guardado): no se repinta la vista.
+  function showNotices(focus) {
+    if (!els.section) { render(focus ? { focus: focus } : undefined); return; }
+    refreshNotice();
+    if (focus) restoreFocus(null, focus);
   }
 
   // --- Formularios: errores accesibles -------------------------------------------------
@@ -2609,6 +3022,7 @@ export function mount(root, ctx) {
     if (error) { error.textContent = ""; error.classList.remove("is-visible"); }
   }
 
+  // Muestra el error junto al formulario, marca el campo y le da el foco (A2).
   function formError(form, message, fieldName) {
     clearFormErrors(form);
     const error = form.querySelector("[data-form-error]");
@@ -2626,6 +3040,31 @@ export function mount(root, ctx) {
       const first = form.querySelector("input, select, textarea");
       if (first) first.focus();
     }
+    haptic("warning");
+  }
+
+  // Error de una fila del registro (gramos fuera de rango): visible y asociado al campo.
+  function rowErrorEl(control) {
+    const row = typeof control.closest === "function" ? control.closest("li") : null;
+    return row ? row.querySelector(".nutri-row-error") : null;
+  }
+
+  function showRowError(control, message) {
+    const error = rowErrorEl(control);
+    if (error) {
+      error.textContent = message;
+      error.hidden = false;
+      if (error.id) control.setAttribute("aria-describedby", error.id);
+    }
+    control.setAttribute("aria-invalid", "true");
+    haptic("warning");
+  }
+
+  function clearRowError(control) {
+    const error = rowErrorEl(control);
+    if (error) { error.textContent = ""; error.hidden = true; }
+    control.removeAttribute("aria-invalid");
+    control.removeAttribute("aria-describedby");
   }
 
   function formByKind(kind) {
@@ -2669,55 +3108,69 @@ export function mount(root, ctx) {
     return draft;
   }
 
+  // Devuelve { message, field }: message vacío si el paso es válido; field es el campo que se enfoca.
   function validateOnboardingStep(step) {
+    const bad = function (message, field) { return { message: message, field: field }; };
     if (step === 0) {
-      if (!ui.draft.availability.length) return "Elige al menos un grupo de alimentos disponible.";
+      if (!ui.draft.availability.length) return bad("Elige al menos un grupo de alimentos disponible.", "onb-availability");
       const prefs = draftToPrefs(ui.draft);
       const pool = filterFoods(allFoods(ns), prefs);
-      if (!pool.some(function (food) { return food.role === "protein"; })) return "Con esta combinación no hay una fuente de proteína compatible. Activa legumbres, huevos o lácteos, carne o pescado, o revisa los alérgenos.";
-      if (!pool.some(function (food) { return food.role === "carb"; })) return "Con esta combinación no hay una fuente de hidratos compatible. Activa cereales, tubérculos o fruta.";
+      if (!pool.some(function (food) { return food.role === "protein"; })) return bad("Con esta combinación no hay una fuente de proteína compatible. Activa legumbres, huevos o lácteos, carne o pescado, o revisa los alérgenos.", "onb-availability");
+      if (!pool.some(function (food) { return food.role === "carb"; })) return bad("Con esta combinación no hay una fuente de hidratos compatible. Activa cereales, tubérculos o fruta.", "onb-availability");
     }
     if (step === 1) {
       const pool = filterFoods(allFoods(ns), draftToPrefs(ui.draft));
-      if (!pool.some(function (food) { return food.role === "protein"; })) return "Tus alergias dejan sin fuentes de proteína al plan. Revisa las alergias o activa más grupos de alimentos.";
-      if (!pool.some(function (food) { return food.role === "carb"; })) return "Tus alergias dejan sin fuentes de hidratos al plan. Revisa las alergias o activa más grupos de alimentos.";
+      if (!pool.some(function (food) { return food.role === "protein"; })) return bad("Tus alergias dejan sin fuentes de proteína al plan. Revisa las alergias o activa más grupos de alimentos.", "onb-allergens");
+      if (!pool.some(function (food) { return food.role === "carb"; })) return bad("Tus alergias dejan sin fuentes de hidratos al plan. Revisa las alergias o activa más grupos de alimentos.", "onb-allergens");
     }
     if (step === 2) {
       const weight = num(ui.draft.weight, 0);
-      if (weight < 30 || weight > 250) return "Introduce un peso entre 30 y 250 kg.";
-      if (!ui.draft.ack) return "Marca la casilla para confirmar que entiendes el carácter orientativo del plan.";
+      if (weight < 30 || weight > 250) return bad("Introduce un peso entre 30 y 250 kg.", "onb-weight");
+      if (!ui.draft.ack) return bad("Marca la casilla para confirmar que entiendes el carácter orientativo del plan.", "onb-ack");
     }
-    return "";
+    return bad("", "");
   }
 
   function onboardingStepFocus() { return "#nutri-onboard-title"; }
 
+  // Muestra el error del paso y enfoca el campo que lo causa.
+  function onboardingFail(error) {
+    ui.onboardError = error.message;
+    ui.onboardField = error.field;
+    render({ focus: [error.field ? "[name=\"" + cssAttr(error.field) + "\"]" : "", "#nutri-onb-error"] });
+    haptic("warning");
+  }
+
   function onboardingNext() {
     collectOnboarding();
     const error = validateOnboardingStep(ui.onboardStep);
-    if (error) { ui.onboardError = error; render({ focus: ".nutri-onboard [role=\"alert\"]" }); return; }
+    if (error.message) { onboardingFail(error); return; }
     ui.onboardError = "";
+    ui.onboardField = "";
     ui.onboardStep = Math.min(2, ui.onboardStep + 1);
     render({ focus: onboardingStepFocus() });
+    slideIn(".nutri-onboard-body", 1);
+    haptic("light");
     announce("Paso " + (ui.onboardStep + 1) + " de 3.");
   }
 
   function onboardingBack() {
     collectOnboarding();
     ui.onboardError = "";
+    ui.onboardField = "";
     ui.onboardStep = Math.max(0, ui.onboardStep - 1);
     render({ focus: onboardingStepFocus() });
+    slideIn(".nutri-onboard-body", -1);
     announce("Paso " + (ui.onboardStep + 1) + " de 3.");
   }
 
   function finishOnboarding() {
     collectOnboarding();
     const errors = [validateOnboardingStep(0), validateOnboardingStep(1), validateOnboardingStep(2)];
-    const firstBad = errors.findIndex(Boolean);
+    const firstBad = errors.findIndex(function (error) { return !!error.message; });
     if (firstBad >= 0) {
-      ui.onboardError = errors[firstBad];
       ui.onboardStep = firstBad;
-      render({ focus: ".nutri-onboard [role=\"alert\"]" });
+      onboardingFail(errors[firstBad]);
       return;
     }
     ns.prefs = draftToPrefs(ui.draft);
@@ -2730,9 +3183,12 @@ export function mount(root, ctx) {
     ui.onboardStep = 0;
     ui.onboardEditing = false;
     ui.onboardError = "";
-    setNotice("ok", returnView === "today" ? "Plan preparado con tus preferencias." : "Preferencias guardadas.");
-    persist();
-    render({ focus: "#nutri-title" });
+    ui.onboardField = "";
+    const ok = commit("ok", returnView === "today" ? "Plan preparado con tus preferencias." : "Preferencias guardadas.");
+    resetViewMotion();
+    const show = function () { render({ focus: "#nutri-title" }); };
+    if (hasDom) viewTransition(show, "forward"); else show();
+    if (ok) haptic("success");
   }
 
   function editPreferences() {
@@ -2741,11 +3197,13 @@ export function mount(root, ctx) {
     ui.view = "onboarding";
     ui.onboardStep = 0;
     ui.onboardError = "";
+    ui.onboardField = "";
     ui.notice = null;
     ui.undo = null;
     ui.confirm = null;
     ui.draft = draftFromPrefs();
-    render({ focus: onboardingStepFocus() });
+    const show = function () { render({ focus: onboardingStepFocus() }); };
+    if (hasDom && els.section) viewTransition(show, "forward"); else show();
   }
 
   function cancelOnboarding() {
@@ -2753,7 +3211,10 @@ export function mount(root, ctx) {
     ui.view = VIEWS.indexOf(ui.returnView) >= 0 ? ui.returnView : "today";
     ui.onboardEditing = false;
     ui.onboardError = "";
-    render({ focus: "#nutri-title" });
+    ui.onboardField = "";
+    resetViewMotion();
+    const show = function () { render({ focus: "#nutri-title" }); };
+    if (hasDom && els.section) viewTransition(show, "back"); else show();
   }
 
   // --- Registro: altas, ediciones y deshacer --------------------------------------------------------
@@ -2768,19 +3229,32 @@ export function mount(root, ctx) {
     if (rest.length) ns.log[date] = rest; else delete ns.log[date];
   }
 
-  // Aviso con «Deshacer» que quita lo que se acaba de añadir.
-  function afterAdd(date, entries, message) {
+  // Tras cambiar el registro se repinta solo lo que depende de él: resumen, sugerencias, anillos y listas.
+  function changeLog(date, fallback) {
+    const names = ["summary", "suggest", "quick", "entries", "copyinfo"];
+    if (date === currentDate()) names.push("topstats");
+    updateRegions(names, fallback);
+    ui.fresh = [];
+  }
+
+  // Aviso con «Deshacer» que quita lo que se acaba de añadir. Si el guardado falla no hay aviso de éxito.
+  function afterAdd(date, entries, message, fallback, form) {
     ui.logDate = date;
     const ids = entries.map(function (entry) { return String(entry.id); });
     const suggestion = remainingSuggestions(ns, profile(), date, dayForDate(ctx, ns, date));
-    setNotice("ok", message + (suggestion.text ? " " + suggestion.text : ""), function () {
+    ui.fresh = ids;
+    const ok = commit("ok", message + (suggestion.text ? " " + suggestion.text : ""), function () {
       removeEntriesById(date, ids);
-      setNotice("ok", "Se ha deshecho: " + message);
-      persist();
-      render({ fallback: "[data-action=\"nav\"][data-view=\"" + ui.view + "\"]" });
+      commit("ok", "Se ha deshecho: " + message);
+      changeLog(date);
     });
-    persist();
-    render();
+    if (form && typeof form.reset === "function") form.reset();
+    changeLog(date, fallback);
+    if (ok) {
+      const added = ids.length ? firstFocusable("[data-entry-row=\"" + cssAttr(ids[0]) + "\"]") : null;
+      pop(added || regionElement("summary"));
+      haptic("success");
+    }
   }
 
   function cloneEntry(entry, meal) {
@@ -2805,7 +3279,7 @@ export function mount(root, ctx) {
   function handleAddPlan(mealIndex, itemIndex) {
     const plan = currentPlan();
     const meal = plan.meals[mealIndex];
-    if (!meal || !meal.items.length) { setNotice("warning", "Esa comida no tiene ingredientes disponibles."); render(); return; }
+    if (!meal || !meal.items.length) { setNotice("warning", "Esa comida no tiene ingredientes disponibles."); showNotices(); return; }
     const date = currentDate();
     let items;
     let message;
@@ -2828,13 +3302,13 @@ export function mount(root, ctx) {
     const foodId = String(data.get("foodId") || "");
     const grams = num(data.get("grams"), 0);
     const meal = selectedMeal();
-    if (grams < 1 || grams > 3000) { formError(form, "Introduce una cantidad entre 1 y 3000 g.", "grams"); return; }
+    if (!(grams >= 1 && grams <= MAX_GRAMS)) { formError(form, "Introduce una cantidad entre 1 y 5000 g.", "grams"); return; }
     const food = findFood(ns, foodId);
     if (!food) { formError(form, "Elige un alimento de la lista.", "foodId"); return; }
     const date = logDate();
     const entry = logEntryFor(food, grams, meal, "manual");
     appendEntries(date, [entry]);
-    afterAdd(date, [entry], "Añadido al registro: " + food.name + ", " + fmt(entry.grams) + " g.");
+    afterAdd(date, [entry], "Añadido al registro: " + food.name + ", " + fmt(entry.grams) + " g.", null, form);
   }
 
   function handleQuickAdd(key) {
@@ -2849,17 +3323,17 @@ export function mount(root, ctx) {
     if (!entry) return;
     const date = logDate();
     appendEntries(date, [entry]);
-    afterAdd(date, [entry], "Añadido al registro: " + entry.name + (isObj(entry.per100) ? ", " + fmt(entry.grams) + " g." : "."));
+    afterAdd(date, [entry], "Añadido al registro: " + entry.name + (isObj(entry.per100) ? ", " + fmt(entry.grams) + " g." : "."), "[data-action=\"quick-add\"]");
   }
 
   function handleAddSuggestion(element) {
     const food = findFood(ns, element.getAttribute("data-food-id") || "");
     const grams = num(element.getAttribute("data-grams"), 0);
     const date = validDate(element.getAttribute("data-date")) ? element.getAttribute("data-date") : logDate();
-    if (!food || grams < 1 || grams > 3000) return;
+    if (!food || grams < 1 || grams > MAX_GRAMS) return;
     const entry = logEntryFor(food, grams, selectedMeal(), "suggestion");
     appendEntries(date, [entry]);
-    afterAdd(date, [entry], "Añadido al registro: " + food.name + ", " + fmt(entry.grams) + " g.");
+    afterAdd(date, [entry], "Añadido al registro: " + food.name + ", " + fmt(entry.grams) + " g.", "[data-action=\"add-suggestion\"]");
   }
 
   function handleFreeMeal(form) {
@@ -2868,13 +3342,23 @@ export function mount(root, ctx) {
     if (!result.ok) { formError(form, result.message, result.field); return; }
     const date = logDate();
     appendEntries(date, [result.entry]);
-    afterAdd(date, [result.entry], "Añadido al registro: " + result.entry.name + ", " + fmt(result.entry.kcal) + " kcal." + (result.warning ? " " + result.warning : ""));
+    afterAdd(date, [result.entry], "Añadido al registro: " + result.entry.name + ", " + fmt(result.entry.kcal) + " kcal." + (result.warning ? " " + result.warning : ""), null, form);
   }
 
   function findEntry(date, id) {
     const entries = asArray(ns.log[date]);
     for (let i = 0; i < entries.length; i += 1) if (isObj(entries[i]) && String(entries[i].id) === id) return { entry: entries[i], index: i };
     return null;
+  }
+
+  // Orden en que se ven las entradas del día (por comida): sirve para saber qué fila queda al borrar.
+  function displayOrderIds(date) {
+    const entries = entriesOf(date);
+    const ids = [];
+    ALL_SLOTS.forEach(function (slot) {
+      entries.forEach(function (entry) { if (normalizeMeal(entry.meal) === slot) ids.push(String(entry.id)); });
+    });
+    return ids;
   }
 
   function handleLogEdit(control) {
@@ -2885,26 +3369,27 @@ export function mount(root, ctx) {
     const entry = found.entry;
     if (control.getAttribute("data-action") === "log-grams") {
       const grams = num(control.value, 0);
-      if (grams < 1 || grams > 3000) {
-        control.value = valueOf(entry.grams);
-        announce("Cantidad no válida: usa entre 1 y 3000 g.");
+      // B6: validación propia con mensaje visible; el valor guardado no cambia hasta que sea válido.
+      if (!(grams >= 1 && grams <= MAX_GRAMS)) {
+        showRowError(control, "Cantidad no válida: escribe entre 1 y " + fmt(MAX_GRAMS) + " g. Se mantiene " + fmt(entry.grams) + " g.");
         return;
       }
+      clearRowError(control);
       entry.grams = roundTo(grams, 1);
       control.value = String(entry.grams);
-      persist();
-      // Sin re-render completo: así no se pierde el clic que provocó el cambio.
+      const ok = persist();
+      // Sin re-render completo: así no se pierde el clic ni el foco que provocó el cambio.
       const regions = ["summary", "suggest", "row:" + id];
       if (date === currentDate()) regions.push("topstats");
       updateRegions(regions);
-      announce("Cantidad actualizada: " + fmt(entry.grams) + " g. " + rowMacrosText(entry) + ".");
+      if (ok) announce("Cantidad actualizada: " + fmt(entry.grams) + " g. " + rowMacrosText(entry) + ".");
       return;
     }
     if (!validMeal(control.value)) return;
     entry.meal = control.value;
-    persist();
+    const ok = persist();
     updateRegions(["entries"]);
-    announce("Movido a " + SLOTS[entry.meal].label + ".");
+    if (ok) announce("Movido a " + SLOTS[entry.meal].label + ".");
   }
 
   function handleLogDelete(button) {
@@ -2912,20 +3397,29 @@ export function mount(root, ctx) {
     const id = button.getAttribute("data-entry-id") || "";
     const found = findEntry(date, id);
     if (!found) return;
-    const removed = found.entry;
-    const index = found.index;
-    ns.log[date].splice(index, 1);
-    if (!ns.log[date].length) delete ns.log[date];
-    ui.logDate = date;
-    setNotice("ok", "Entrada eliminada: " + (removed.name || "alimento") + ".", function () {
-      if (!Array.isArray(ns.log[date])) ns.log[date] = [];
-      ns.log[date].splice(Math.min(index, ns.log[date].length), 0, removed);
-      setNotice("ok", "Entrada recuperada: " + (removed.name || "alimento") + ".");
-      persist();
-      render();
-    });
-    persist();
-    render({ focus: "[data-action=\"undo\"]" });
+    // A2: al borrar, el foco pasa a la fila siguiente (o a la anterior si era la última).
+    const order = displayOrderIds(date);
+    const at = order.indexOf(id);
+    const nextId = at >= 0 ? (order[at + 1] || order[at - 1] || "") : "";
+    const row = typeof button.closest === "function" ? button.closest("li") : null;
+    const remove = function () {
+      const again = findEntry(date, id);
+      if (!again) return;
+      const removed = again.entry;
+      const index = again.index;
+      ns.log[date].splice(index, 1);
+      if (!ns.log[date].length) delete ns.log[date];
+      ui.logDate = date;
+      commit("ok", "Entrada eliminada: " + (removed.name || "alimento") + ".", function () {
+        if (!Array.isArray(ns.log[date])) ns.log[date] = [];
+        ns.log[date].splice(Math.min(index, ns.log[date].length), 0, removed);
+        commit("ok", "Entrada recuperada: " + (removed.name || "alimento") + ".");
+        changeLog(date, "[data-action=\"log-delete\"][data-entry-id=\"" + cssAttr(id) + "\"]");
+      });
+      changeLog(date, [nextId ? "[data-action=\"log-delete\"][data-entry-id=\"" + cssAttr(nextId) + "\"]" : "", "#nutri-log-food", ".nutri-main [tabindex=\"-1\"]"]);
+      haptic("light");
+    };
+    exitThen(row, remove);
   }
 
   // --- Copiar un día ---------------------------------------------------------------------------------
@@ -2936,37 +3430,39 @@ export function mount(root, ctx) {
     if (!result.ok) {
       const form = formByKind("copy-day");
       const message = result.reason === "vacio" ? "No hay registro el " + displayDate(from) + "." : result.reason === "limite" ? "El registro de ese día tiene demasiadas entradas." : "Elige un día distinto al actual.";
-      if (form) formError(form, message, "from"); else setNotice("warning", message);
+      if (form) formError(form, message, "from"); else { setNotice("warning", message); showNotices(); }
       return;
     }
     ui.logDate = to;
     const message = "Copiadas " + result.count + (result.count === 1 ? " entrada" : " entradas") + " desde el " + lowerFirst(displayDate(from)) + (mode === "replace" ? " (sustituyendo lo anterior)." : ".");
-    setNotice("ok", message, function () {
+    ui.fresh = asArray(ns.log[to]).slice(before.length).map(function (entry) { return isObj(entry) ? String(entry.id) : ""; });
+    const ok = commit("ok", message, function () {
       if (before.length) ns.log[to] = before; else delete ns.log[to];
-      setNotice("ok", "Se ha deshecho la copia.");
-      persist();
-      render();
+      commit("ok", "Se ha deshecho la copia.");
+      changeLog(to);
     });
-    persist();
-    render();
+    changeLog(to);
+    if (ok) haptic("success");
   }
 
   function openConfirm(config) {
     config.returnFocus = captureFocus();
     ui.confirm = config;
-    render({ focus: "#nutri-confirm-cancel" });
+    ui.notice = null; // un solo aviso a la vez: la pregunta no se mezcla con un mensaje anterior
+    ui.undo = null;
+    showNotices("#nutri-confirm-cancel");
   }
 
   function closeConfirm(restore) {
     const saved = ui.confirm ? ui.confirm.returnFocus : null;
     ui.confirm = null;
-    render({ focus: "" });
+    showNotices();
     if (restore) restoreFocus(saved, ".nutri-main [tabindex=\"-1\"]");
   }
 
   function startCopy(from, form) {
     const to = logDate();
-    const fail = function (message) { if (form) formError(form, message, "from"); else setNotice("warning", message); };
+    const fail = function (message) { if (form) formError(form, message, "from"); else { setNotice("warning", message); showNotices(); } };
     if (!validDate(from)) { fail("Elige una fecha válida."); return; }
     if (from === to) { fail("Elige un día distinto al que estás viendo."); return; }
     if (!entriesOf(from).length) { fail("No hay registro el " + displayDate(from) + "."); return; }
@@ -2984,24 +3480,46 @@ export function mount(root, ctx) {
   // --- Agua ----------------------------------------------------------------------------------------------
 
   function handleWaterAdd(ml) {
+    const target = waterTarget(profile(), currentDay());
+    const before = waterMl(ns, currentDate());
     const result = addWater(ns, currentDate(), ml);
     ui.notice = null;
     ui.undo = null;
-    if (!result) { announce("No se puede añadir más agua hoy."); return; }
-    persist();
+    if (!result) { showNotices(); announce("No se puede añadir más agua hoy."); return; }
+    const ok = persist();
     updateRegions(["hydration"]);
-    announce("Añadidos " + fmt(result.added) + " ml. Llevas " + fmt(result.ml) + " de " + fmt(waterTarget(profile(), currentDay())) + " ml.");
+    pulse(regionElement("hydration"));
+    if (ok) {
+      if (before < target && result.ml >= target) celebrate(firstFocusable(".nutri-water .fx-bar")); else haptic("light");
+      announce("Añadidos " + fmt(result.added) + " ml. Llevas " + fmt(result.ml) + " de " + fmt(target) + " ml.");
+    }
   }
 
   function handleWaterUndo() {
     const result = undoWater(ns, currentDate());
     if (!result) { announce("No hay nada que deshacer."); return; }
-    persist();
+    const ok = persist();
     updateRegions(["hydration"], "[data-action=\"water-add\"][data-ml=\"250\"]");
-    announce("Quitados " + fmt(result.removed) + " ml. Llevas " + fmt(result.ml) + " ml.");
+    if (ok) announce("Quitados " + fmt(result.removed) + " ml. Llevas " + fmt(result.ml) + " ml.");
   }
 
   // --- Alimentos, favoritos y preferencias ------------------------------------------------------------------
+
+  // La estrella se actualiza en su sitio (sin repintar el catálogo) y rebota al marcarse.
+  function syncStars(foodId, on) {
+    const stars = root.querySelectorAll("[data-action=\"toggle-fav\"]");
+    for (let i = 0; i < stars.length; i += 1) {
+      const star = stars[i];
+      if (star.getAttribute("data-food-id") !== foodId) continue;
+      star.classList.toggle("is-on", on);
+      star.setAttribute("aria-pressed", on ? "true" : "false");
+      const glyph = star.querySelector("span");
+      if (glyph) glyph.textContent = on ? "★" : "☆";
+      const card = typeof star.closest === "function" ? star.closest("[data-food-item]") : null;
+      if (card) card.setAttribute("data-fav", on ? "true" : "false");
+      if (on) pop(star);
+    }
+  }
 
   function handleFavorite(foodId) {
     const food = findFood(ns, foodId);
@@ -3009,19 +3527,26 @@ export function mount(root, ctx) {
     if (index >= 0) ns.favorites.splice(index, 1);
     else if (food) ns.favorites.push(foodId);
     else return;
+    const on = index < 0;
     ui.notice = null;
     ui.undo = null;
-    persist();
-    render();
+    const ok = persist();
+    if (els.section) {
+      syncStars(foodId, on);
+      updateRegions(["quick", "foodopts"]);
+      if (ui.view === "foods") applyFoodFilter();
+    } else render();
+    haptic(on ? "success" : "light");
     const name = food ? food.name : "alimento";
-    announce(index >= 0 ? "Quitado de favoritos: " + name + "." : "Añadido a favoritos: " + name + ".");
+    if (ok) announce(on ? "Añadido a favoritos: " + name + "." : "Quitado de favoritos: " + name + ".");
   }
 
   function handleAvoid(foodId) {
     const index = ns.prefs.avoidFoodIds.indexOf(foodId);
-    if (index >= 0) { ns.prefs.avoidFoodIds.splice(index, 1); setNotice("ok", "El alimento vuelve a estar permitido en las propuestas."); }
-    else { ns.prefs.avoidFoodIds.push(foodId); setNotice("ok", "El alimento se ha excluido de las propuestas."); }
-    persist();
+    let message;
+    if (index >= 0) { ns.prefs.avoidFoodIds.splice(index, 1); message = "El alimento vuelve a estar permitido en las propuestas."; }
+    else { ns.prefs.avoidFoodIds.push(foodId); message = "El alimento se ha excluido de las propuestas."; }
+    commit("ok", message);
     render();
   }
 
@@ -3029,8 +3554,7 @@ export function mount(root, ctx) {
     const food = ns.customFoods.filter(function (item) { return item.id === foodId; })[0];
     if (!food) return;
     food.dietOk = !food.dietOk;
-    setNotice("ok", food.dietOk ? "Marcado como apto para tu dieta." : "Ya no se considera apto para dietas restrictivas.");
-    persist();
+    commit("ok", food.dietOk ? "Marcado como apto para tu dieta." : "Ya no se considera apto para dietas restrictivas.");
     render();
   }
 
@@ -3048,18 +3572,36 @@ export function mount(root, ctx) {
         ns.customFoods = ns.customFoods.filter(function (item) { return item.id !== foodId; });
         ns.prefs.avoidFoodIds = ns.prefs.avoidFoodIds.filter(function (id) { return id !== foodId; });
         ns.favorites = ns.favorites.filter(function (id) { return id !== foodId; });
-        setNotice("ok", "Alimento eliminado de tu lista.", function () {
+        commit("ok", "Alimento eliminado de tu lista.", function () {
           ns.customFoods.splice(Math.min(index, ns.customFoods.length), 0, food);
           if (wasFav) ns.favorites.push(foodId);
           if (wasAvoided) ns.prefs.avoidFoodIds.push(foodId);
-          setNotice("ok", "Alimento recuperado: " + food.name + ".");
-          persist();
-          render();
+          commit("ok", "Alimento recuperado: " + food.name + ".");
+          render({ focus: ["[data-action=\"delete-custom\"][data-food-id=\"" + cssAttr(foodId) + "\"]", ".nutri-main [tabindex=\"-1\"]"] });
         });
-        persist();
-        render({ focus: "[data-action=\"undo\"]" });
+        const next = ns.customFoods[Math.min(index, ns.customFoods.length - 1)];
+        render({ focus: [next ? "[data-action=\"delete-custom\"][data-food-id=\"" + cssAttr(next.id) + "\"]" : "", "#nutri-barcode", ".nutri-main [tabindex=\"-1\"]"] });
       }
     });
+  }
+
+  // Valores manuales tal como están escritos en el formulario de objetivos.
+  function readManualTargets() {
+    const read = function (name) { const field = root.querySelector("[name=\"" + name + "\"]"); return field ? num(field.value, 0) : 0; };
+    const manual = root.querySelector("input[name=\"targetMode\"][value=\"manual\"]");
+    if (manual && !manual.checked) return null;
+    return { kcal: read("targetKcal"), protein: read("targetProtein"), carbs: read("targetCarbs"), fat: read("targetFat") };
+  }
+
+  function gapMessage(gap) {
+    return "Los macros suman " + fmt(gap.macroKcal) + " kcal (4 kcal por gramo de proteína y de hidratos, 9 por gramo de grasa), pero has escrito " + fmt(gap.kcal) + " kcal: hay una diferencia del " + fmt1(gap.pct) + " %. Se usarán tus " + fmt(gap.kcal) + " kcal como objetivo de calorías y los gramos tal cual. Para que cuadren, ajusta las kcal a unas " + fmt(Math.round(gap.macroKcal / 10) * 10) + " o cambia los gramos.";
+  }
+
+  // M12: aviso en vivo (no bloquea) si las kcal y los macros manuales no cuadran.
+  function targetWarnHTML(values) {
+    const gap = macroKcalGap(values);
+    if (!gap.mismatch) return "";
+    return "<p class=\"nutri-callout nutri-callout-warning\"><strong>Las calorías y los macros no cuadran.</strong> " + esc(gapMessage(gap)) + "</p>";
   }
 
   function handleTargets(form) {
@@ -3076,8 +3618,9 @@ export function mount(root, ctx) {
       fat: num(data.get("targetFat"), 0)
     };
     if (mode === "manual") {
-      if (manual.kcal <= 0 || manual.protein <= 0 || manual.carbs <= 0 || manual.fat <= 0) {
-        formError(form, "En modo manual completa kcal, proteína, hidratos y grasa.", "targetKcal");
+      const missing = ["targetKcal", "targetProtein", "targetCarbs", "targetFat"].filter(function (name, i) { return !(manual[["kcal", "protein", "carbs", "fat"][i]] > 0); })[0];
+      if (missing) {
+        formError(form, "En modo manual completa kcal, proteína, hidratos y grasas.", missing);
         return;
       }
     }
@@ -3085,9 +3628,10 @@ export function mount(root, ctx) {
     ns.prefs.goal = goal;
     ns.prefs.targetMode = mode === "manual" ? "manual" : "auto";
     ns.prefs.manualTargets = manual;
-    setNotice("ok", "Objetivos guardados.");
-    persist();
-    render();
+    const gap = mode === "manual" ? macroKcalGap(manual) : null;
+    const warn = gap && gap.mismatch;
+    commit(warn ? "warning" : "ok", "Objetivos guardados." + (warn ? " Aviso: " + gapMessage(gap) : ""));
+    render({ focus: "#nutri-targets-save" });
   }
 
   function handleCustomFood(form) {
@@ -3102,7 +3646,7 @@ export function mount(root, ctx) {
     if (![kcal, protein, carbs, fat].every(isFinite)) { formError(form, "Los macros deben ser números.", "kcal"); return; }
     if (kcal < 0 || protein < 0 || carbs < 0 || fat < 0) { formError(form, "Los macros no pueden ser negativos.", "kcal"); return; }
     if (kcal > 900) { formError(form, "La energía no puede superar 900 kcal por 100 g.", "kcal"); return; }
-    if (protein + carbs + fat > 105) { formError(form, "La suma de proteína, hidratos y grasa no puede superar 105 g por 100 g.", "protein"); return; }
+    if (protein + carbs + fat > 105) { formError(form, "La suma de proteína, hidratos y grasas no puede superar 105 g por 100 g.", "protein"); return; }
     if (kcal === 0 && protein + carbs + fat === 0) { formError(form, "Introduce al menos energía o macros por 100 g.", "kcal"); return; }
     const slots = data.getAll("slots").filter(function (slot) { return SLOTS[slot]; });
     if (!slots.length) { formError(form, "Marca al menos una comida en la que encaje.", "slots"); return; }
@@ -3142,9 +3686,9 @@ export function mount(root, ctx) {
     else ns.customFoods.push(normalized);
     ui.barcode = { status: "idle", barcode: "", product: null, message: "" };
     const conflicts = foodAllergenConflicts(normalized, ns.prefs).concat(foodTraceConflicts(normalized, ns.prefs));
-    setNotice(conflicts.length ? "warning" : "ok", (existing ? "Producto actualizado en tus alimentos." : "Alimento guardado en tus alimentos.") + (conflicts.length ? " Coincide con tus alergias (" + allergenNames(conflicts).join(", ") + "): no se usará en las propuestas." : ""));
-    persist();
-    render();
+    const ok = commit(conflicts.length ? "warning" : "ok", (existing ? "Producto actualizado en tus alimentos." : "Alimento guardado en tus alimentos.") + (conflicts.length ? " Coincide con tus alergias (" + allergenNames(conflicts).join(", ") + "): no se usará en las propuestas." : ""));
+    render({ focus: ".nutri-main [tabindex=\"-1\"]" });
+    if (ok) haptic("success");
   }
 
   async function handleBarcodeSearch(form) {
@@ -3166,24 +3710,28 @@ export function mount(root, ctx) {
     }
     if (!mounted || root.__nutriSession !== session || requestId !== barcodeRequest) return;
     ui.barcode = result;
+    let risky = false;
     if (result.status === "found") {
       const existing = ns.customFoods.filter(function (food) { return food.barcode === barcode; })[0];
       if (existing) setNotice("info", "Ese código ya está en tus alimentos. Al guardar se actualizará.");
       const safety = productSafety(result.product);
-      if (safety.contains.length || safety.traces.length || safety.text) announce("Atención: el producto " + result.product.name + " no es apto para tus alergias.");
+      risky = !!(safety.contains.length || safety.traces.length || safety.text);
+      if (risky) announce("Atención: el producto " + result.product.name + " no es apto para tus alergias.");
       else announce("Producto encontrado: " + result.product.name + ".");
     } else if (result.status === "notfound") announce("Producto no encontrado. Puedes añadirlo a mano.");
     else announce("No se pudo consultar. Puedes añadirlo a mano.");
-    render({ fallback: "#nutri-barcode" });
+    updateRegions(["barcode"], "#nutri-barcode");
+    const box = regionElement("barcode");
+    if (box && box.firstElementChild) enter(box.firstElementChild);
+    haptic(risky || result.status !== "found" ? "warning" : "success");
   }
 
   function handleSupplementAdd(id) {
     const meta = SUPPLEMENT_BY_ID[id];
     if (!meta || ns.prefs.supplements.some(function (entry) { return entry.id === id; })) return;
     ns.prefs.supplements.push({ id: id, name: meta.name, enabled: true, dose: "", notes: "" });
-    setNotice("ok", "Suplemento añadido a tu lista: " + meta.name + ".");
-    persist();
-    render({ fallback: ".nutri-main [tabindex=\"-1\"]" });
+    commit("ok", "Suplemento añadido a tu lista: " + meta.name + ".");
+    render({ focus: ["[data-action=\"supplement-toggle\"][data-sup-id=\"" + cssAttr(id) + "\"]", ".nutri-main [tabindex=\"-1\"]"] });
   }
 
   function handleSupplementRemove(id) {
@@ -3191,23 +3739,23 @@ export function mount(root, ctx) {
     if (index < 0) return;
     const removed = ns.prefs.supplements[index];
     ns.prefs.supplements = ns.prefs.supplements.filter(function (entry) { return entry.id !== id; });
-    setNotice("ok", "Suplemento eliminado de tu lista: " + removed.name + ".", function () {
+    commit("ok", "Suplemento eliminado de tu lista: " + removed.name + ".", function () {
       ns.prefs.supplements.splice(Math.min(index, ns.prefs.supplements.length), 0, removed);
-      setNotice("ok", "Suplemento recuperado: " + removed.name + ".");
-      persist();
-      render();
+      commit("ok", "Suplemento recuperado: " + removed.name + ".");
+      render({ focus: ["[data-action=\"supplement-remove\"][data-sup-id=\"" + cssAttr(id) + "\"]", ".nutri-main [tabindex=\"-1\"]"] });
     });
-    persist();
-    render({ focus: "[data-action=\"undo\"]" });
+    const next = ns.prefs.supplements[Math.min(index, ns.prefs.supplements.length - 1)];
+    render({ focus: [next ? "[data-action=\"supplement-remove\"][data-sup-id=\"" + cssAttr(next.id) + "\"]" : "", ".nutri-main [tabindex=\"-1\"]"] });
   }
 
   function handleSupplementToggle(id) {
     const entry = ns.prefs.supplements.filter(function (item) { return item.id === id; })[0];
     if (!entry) return;
     entry.enabled = !entry.enabled;
-    persist();
+    const ok = persist();
     render();
-    announce(entry.name + (entry.enabled ? ": activado." : ": en pausa."));
+    haptic("light");
+    if (ok) announce(entry.name + (entry.enabled ? ": activado." : ": en pausa."));
   }
 
   function handleSupplementField(control) {
@@ -3217,8 +3765,9 @@ export function mount(root, ctx) {
     if (!entry) return;
     if (action === "supplement-dose") entry.dose = String(control.value || "").slice(0, 120);
     if (action === "supplement-notes") entry.notes = String(control.value || "").slice(0, 240);
-    persist();
-    announce("Cambios guardados.");
+    const ok = persist();
+    showNotices();
+    if (ok) announce("Cambios guardados.");
   }
 
   function handleSupplementCustom(form) {
@@ -3232,26 +3781,51 @@ export function mount(root, ctx) {
       dose: String(data.get("dose") || "").slice(0, 120),
       notes: String(data.get("notes") || "").slice(0, 240)
     });
-    setNotice("ok", "Suplemento personalizado añadido.");
-    persist();
-    render();
+    commit("ok", "Suplemento personalizado añadido.");
+    render({ focus: ".nutri-main [tabindex=\"-1\"]" });
   }
 
   // --- Navegación ----------------------------------------------------------------------------------------------
 
   const VIEW_TITLES = { today: "Hoy", log: "Registro", week: "Semana", foods: "Alimentos", targets: "Objetivos", supplements: "Suplementos" };
 
+  // Cambia de vista con transición lateral (adelante/atrás según el orden de las pestañas).
+  function goTo(view, focus, before) {
+    const from = VIEWS.indexOf(ui.view);
+    const to = VIEWS.indexOf(view);
+    const run = function () {
+      ui.view = view;
+      ns.ui.view = view;
+      ui.notice = null;
+      ui.undo = null;
+      ui.confirm = null;
+      if (view === "log") ui.logDate = currentDate();
+      if (view === "week") ui.weekEnd = currentDate();
+      if (before) before();
+      resetViewMotion();
+      render(focus ? { focus: focus } : undefined);
+    };
+    if (hasDom && els.section && from !== to) viewTransition(run, from < 0 || to > from ? "forward" : "back"); else run();
+  }
+
   function handleNav(view, fromNav) {
     if (VIEWS.indexOf(view) < 0) return;
-    ui.view = view;
-    ns.ui.view = view;
-    ui.notice = null;
-    ui.undo = null;
-    ui.confirm = null;
-    if (view === "log") ui.logDate = currentDate();
-    if (view === "week") ui.weekEnd = currentDate();
-    render(fromNav ? undefined : { focus: ".nutri-main [tabindex=\"-1\"]" });
+    goTo(view, fromNav ? "" : ".nutri-main [tabindex=\"-1\"]");
     announce("Sección " + VIEW_TITLES[view] + ".");
+  }
+
+  // Abre o cierra una explicación desplegable (la altura se anima con CSS: grid 0fr a 1fr).
+  function toggleDisclosure(button) {
+    const key = button.getAttribute("data-key") || "";
+    const box = typeof button.closest === "function" ? button.closest(".nutri-disc") : null;
+    if (!/^[a-z0-9-]+$/.test(key) || !box) return;
+    const open = !box.classList.contains("is-open");
+    ui.open[key] = open;
+    box.classList.toggle("is-open", open);
+    button.setAttribute("aria-expanded", open ? "true" : "false");
+    const body = box.querySelector(".nutri-disc-body");
+    if (body) { if (open) body.removeAttribute("inert"); else body.setAttribute("inert", ""); }
+    haptic("light");
   }
 
   function applyFoodFilter() {
@@ -3274,6 +3848,8 @@ export function mount(root, ctx) {
     });
     const count = root.querySelector("[data-food-count]");
     if (count) count.textContent = visible + (visible === 1 ? " alimento" : " alimentos");
+    const empty = root.querySelector("[data-food-empty]");
+    if (empty) empty.hidden = visible > 0;
   }
 
   // --- Eventos (delegados en la raíz) -------------------------------------------------------------------------------
@@ -3295,6 +3871,7 @@ export function mount(root, ctx) {
     ui.notice = null;
     if (undo && typeof undo.fn === "function") undo.fn();
     else render();
+    haptic("light");
   }
 
   const actions = {
@@ -3322,11 +3899,7 @@ export function mount(root, ctx) {
     "week-open": function (el) {
       const date = el.getAttribute("data-date");
       if (!validDate(date)) return;
-      ui.logDate = date;
-      ui.view = "log";
-      ui.notice = null;
-      ui.undo = null;
-      render({ focus: ".nutri-main [tabindex=\"-1\"]" });
+      goTo("log", ".nutri-main [tabindex=\"-1\"]", function () { ui.logDate = date; });
     },
     "water-add": function (el) { handleWaterAdd(num(el.getAttribute("data-ml"), 0)); },
     "water-undo": function () { handleWaterUndo(); },
@@ -3337,6 +3910,7 @@ export function mount(root, ctx) {
     "supplement-add": function (el) { handleSupplementAdd(el.getAttribute("data-sup-id")); },
     "supplement-remove": function (el) { handleSupplementRemove(el.getAttribute("data-sup-id")); },
     "supplement-toggle": function (el) { handleSupplementToggle(el.getAttribute("data-sup-id")); },
+    "disc": function (el) { toggleDisclosure(el); },
     "undo": function () { undoLast(); },
     "confirm-cancel": function () { closeConfirm(true); },
     "confirm-choice": function (el) {
@@ -3344,6 +3918,7 @@ export function mount(root, ctx) {
       if (!confirm) return;
       const choice = el.getAttribute("data-key") || "";
       ui.confirm = null;
+      showNotices();
       confirm.run(choice);
     }
   };
@@ -3354,9 +3929,14 @@ export function mount(root, ctx) {
     if (!isObj(ns.variants)) ns.variants = {};
     if (!isObj(ns.variants[date])) ns.variants[date] = {};
     ns.variants[date][slot] = (Number(ns.variants[date][slot]) || 0) + 1;
-    persist();
-    render();
-    announce(slot === "overall" ? "Nueva propuesta para hoy." : "Nuevo plato para " + SLOTS[slot].label + ".");
+    const ok = persist();
+    const regions = slot === "overall" ? ["planwhy", "plan", "plantotal"] : ["meal:" + slot, "planwhy", "plantotal"];
+    const apply = function () { updateRegions(regions); };
+    const area = els.section ? regionElement(slot === "overall" ? "plan" : "meal:" + slot) : null;
+    // Fundido cruzado: el contenido antiguo sale y el nuevo entra desde abajo.
+    if (area) crossFade(area, apply); else if (els.section) apply(); else render();
+    haptic("light");
+    if (ok) announce(slot === "overall" ? "Nueva propuesta para hoy." : "Nuevo plato para " + SLOTS[slot].label + ".");
   }
 
   const onClick = guard(function (event) {
@@ -3399,6 +3979,7 @@ export function mount(root, ctx) {
     if (action === "target-mode") {
       const manual = root.querySelector(".nutri-manual-targets");
       if (manual) manual.classList.toggle("is-hidden", control.value !== "manual" || !control.checked);
+      updateRegions(["targetwarn"]);
       return;
     }
     if (action === "supplement-dose" || action === "supplement-notes") { handleSupplementField(control); return; }
@@ -3411,6 +3992,11 @@ export function mount(root, ctx) {
     if (!target || !target.closest) return;
     const form = target.closest("form");
     if (form && target.getAttribute("aria-invalid")) clearFormErrors(form);
+    if (target.getAttribute("data-action") === "log-grams" && target.getAttribute("aria-invalid")) {
+      const grams = num(target.value, 0);
+      if (grams >= 1 && grams <= MAX_GRAMS) clearRowError(target);
+    }
+    if (form && form.getAttribute("data-form") === "targets" && /^target/.test(target.getAttribute("name") || "")) updateRegions(["targetwarn"]);
     const control = target.closest("[data-action=\"food-search\"]");
     if (!control) return;
     ui.foodQuery = control.value;
@@ -3466,6 +4052,7 @@ export function mount(root, ctx) {
     if (!mounted) return;
     mounted = false;
     clearTimeout(announceTimer);
+    if (navObserver) { navObserver.disconnect(); navObserver = null; }
     if (fetchController) fetchController.abort();
     if (controller) controller.abort();
     else {
