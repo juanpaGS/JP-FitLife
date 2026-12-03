@@ -222,12 +222,21 @@
 .nutri-nav {
   position: relative;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 4px;
   padding: 4px;
   border: 1px solid var(--nutri-line);
   border-radius: calc(var(--r-md) + 4px);
   background: var(--nutri-surface);
+  /* Una sola fila con desplazamiento horizontal: ocho pestañas no caben en 320 px
+     y en varias líneas ocupaban media pantalla. */
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.nutri-nav::-webkit-scrollbar {
+  display: none;
 }
 .nutri-nav-ind {
   position: absolute;
@@ -255,7 +264,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-height: 44px;
   min-width: 44px;
   padding: 0 clamp(10px, 2vw, 18px);

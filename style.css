@@ -84,10 +84,12 @@ strong {
 .datatable td {
   font-variant-numeric: tabular-nums;
 }
-/* El foco que se lleva por código al título o al contenido no necesita marco. */
+/* El foco que se lleva por código al título o al contenido no necesita marco:
+   ninguno de esos elementos es interactivo y el navegador lo marca como
+   :focus-visible, así que el aro dorado se vería encima de un título. */
 #page-title:focus,
 main:focus,
-[tabindex="-1"]:focus:not(:focus-visible) {
+[tabindex="-1"]:focus {
   outline: none;
 }
 

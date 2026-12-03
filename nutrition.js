@@ -2946,6 +2946,8 @@ export function mount(root, ctx) {
     }
   }
 
+  let navShown = null; // última pestaña activa que se trajo a la vista
+
   function syncNav() {
     if (!els.nav) return;
     let active = null;
@@ -2958,6 +2960,28 @@ export function mount(root, ctx) {
     }
     els.navActive = active;
     placeIndicator(active);
+    if (active && active !== navShown) {
+      navShown = active;
+      revealNav(active);
+    }
+  }
+
+  /** Deja la pestaña activa a la vista cuando la barra se desplaza en horizontal. */
+  function revealNav(active) {
+    const nav = els.nav;
+    if (!nav || nav.scrollWidth <= nav.clientWidth + 4) return;
+    const target = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
+    const left = Math.max(0, Math.min(nav.scrollWidth - nav.clientWidth, target));
+    if (Math.abs(nav.scrollLeft - left) < 4) return;
+    if (reducedMotion()) {
+      nav.scrollLeft = left;
+      return;
+    }
+    try {
+      nav.scrollTo({ left, behavior: "smooth" });
+    } catch (error) {
+      nav.scrollLeft = left;
+    }
   }
 
   function observeNav() {
