@@ -7,7 +7,7 @@
  */
 'use strict';
 
-const CACHE_VERSION = 'v660bbc6361'; // generado por tools/update-sw.mjs
+const CACHE_VERSION = 'v8a72051754'; // generado por tools/update-sw.mjs
 const CACHE_PREFIX = 'fitlife-' + self.registration.scope + '-';
 const PRECACHE = `${CACHE_PREFIX}precache-${CACHE_VERSION}`;
 const RUNTIME = `${CACHE_PREFIX}runtime-${CACHE_VERSION}`;
@@ -23,6 +23,7 @@ const CORE = [
   'charts.js',
   'checkin.js',
   'dialog.js',
+  'foodtext.js',
   'format.js',
   'forms.js',
   'icons.js',
@@ -36,7 +37,9 @@ const CORE = [
   'profile.js',
   'progress.js',
   'reminder.js',
+  'scanner.js',
   'shell.js',
+  'shopping.js',
   'state.js',
   'style.css',
   'theme.css',
@@ -140,6 +143,9 @@ const OPTIONAL = [
   'assets/exercises/Thigh_Adductor-1.jpg',
   'icons/favicon-32.png',
   'icons/icon-maskable-192.png',
+  'vendor/zxing-wasm/es/reader/index.js',
+  'vendor/zxing-wasm/es/share.js',
+  'vendor/zxing-wasm/reader/zxing_reader.wasm',
 ];
 // </generated:optional>
 
