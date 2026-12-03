@@ -9,7 +9,7 @@ Planificador personal para futbolistas que combinan equipo y gimnasio. Elegir el
 1. Abre **Mi perfil** para introducir tu peso y tus días disponibles o importar una copia personal.
 2. En **Mi semana**, selecciona el próximo partido. Utiliza las flechas para configurar otra semana.
 3. En **Alimentación**, completa el cuestionario antes de utilizar las propuestas. Las cantidades son estimaciones editables para adultos.
-4. Abre **Entrenamiento** para registrar las cargas. **Progreso** reúne tus registros y permite comparar marcas de sprint y salto.
+4. Abre **Entrenamiento** para registrar las cargas. **Progreso** reúne tus registros y permite comparar marcas de campo (test intermitente y sprints).
 
 ## Funciones para futbolistas
 
