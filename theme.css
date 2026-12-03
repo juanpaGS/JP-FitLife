@@ -78,9 +78,11 @@
   --glass-flat: rgb(255 244 214 / 0.09);
   --glass-border: rgb(255 244 214 / 0.18);
   --glass-blur: blur(22px) saturate(1.6);
+  /* profundidad en capas: filo de luz, contacto, sombra media y ambiente */
   --glass-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.24), inset 0 -1px 0 rgb(0 0 0 / 0.35), 0 1px 2px rgb(0 0 0 / 0.3),
-    0 22px 44px -24px rgb(10 0 20 / 0.8);
+    0 8px 18px -12px rgb(10 0 20 / 0.55), 0 28px 56px -30px rgb(10 0 20 / 0.85);
+  --top-blur: blur(30px) saturate(1.8); /* vidrio de la cabecera al desplazar */
   --gold-fill: linear-gradient(180deg, #ecd998 0%, #d2b55b 52%, #b99a3e 100%);
   --gold-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.6), inset 0 -2px 6px rgb(120 80 0 / 0.35), 0 10px 26px -10px rgb(210 181 91 / 0.6);
@@ -97,6 +99,7 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --ease-ios: cubic-bezier(0.32, 0.72, 0, 1); /* curva de las hojas y transiciones de iOS */
   --dur-1: 120ms;
   --dur-2: 220ms;
   --dur-3: 380ms;
@@ -396,10 +399,14 @@ small,
     filter: brightness(1.08);
   }
 }
-.fx-btn:active,
-.fx-press:active {
-  transform: scale(0.96);
-  transition-duration: var(--dur-1);
+/* Pulsación: motion.js hunde con la propiedad `scale` (muelle al soltar) y pone .is-pressed.
+   Sin soporte de `scale` (o sin JS) queda la versión clásica con :active. */
+@supports not (scale: 1) {
+  .fx-btn:active,
+  .fx-press:active {
+    transform: scale(0.96);
+    transition-duration: var(--dur-1);
+  }
 }
 .fx-btn[disabled],
 .fx-btn[aria-disabled="true"] {
@@ -580,23 +587,43 @@ html[data-scrolled] #top {
     filter: blur(5px);
   }
 }
-::view-transition-old(root) {
-  animation: fx-vt-out 220ms var(--ease-in-out) both;
+@keyframes fx-vt-recede {
+  to {
+    opacity: 0;
+    scale: 0.965;
+    translate: var(--vt-to, 0px) var(--vt-dy, 0px);
+    filter: brightness(0.55);
+  }
 }
-::view-transition-new(root) {
-  animation: fx-vt-in 460ms var(--ease-out) both;
+@keyframes fx-vt-arrive {
+  from {
+    opacity: 0;
+    translate: var(--vt-from, 0px) 0;
+  }
 }
-html[data-vt="forward"]::view-transition-old(root) {
-  animation: fx-vt-out-l 240ms var(--ease-in-out) both;
+@keyframes fx-vt-date-out {
+  to {
+    opacity: 0;
+    translate: var(--vt-to, 0px) var(--vt-dy, 0px);
+  }
 }
-html[data-vt="forward"]::view-transition-new(root) {
-  animation: fx-vt-in-r 480ms var(--ease-out) both;
+@keyframes fx-vt-date-in {
+  from {
+    opacity: 0;
+    translate: var(--vt-from, 0px) 0;
+  }
 }
-html[data-vt="back"]::view-transition-old(root) {
-  animation: fx-vt-out-r 240ms var(--ease-in-out) both;
+@keyframes fx-vt-title-out {
+  to {
+    opacity: 0;
+    translate: 0 -4px;
+  }
 }
-html[data-vt="back"]::view-transition-new(root) {
-  animation: fx-vt-in-l 480ms var(--ease-out) both;
+@keyframes fx-vt-title-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
 }
 /* fallback sin View Transitions: motion.js añade .fx-enter al contenido nuevo */
 .fx-enter {
@@ -830,12 +857,21 @@ html[data-motion="reduced"]::view-transition-new(*) {
 ::view-transition-group(fx-main) {
   animation: none;
 }
+/* La instantánea saliente se queda donde estaba aunque la nueva pantalla empiece arriba
+   (--vt-dy) y retrocede hacia el centro de la ventana (--vt-oy); las pone motion.js. */
 ::view-transition-old(fx-main) {
+  translate: 0 var(--vt-dy, 0px);
+  transform-origin: 50% var(--vt-oy, 50%);
   animation: fx-vt-out 200ms var(--ease-in-out) both;
 }
 ::view-transition-new(fx-main) {
   animation: fx-vt-in 420ms var(--ease-out) both;
 }
+::view-transition-old(fx-main),
+::view-transition-new(fx-main) {
+  mix-blend-mode: normal; /* la nueva tapa a la vieja: sin «doble exposición» clara */
+}
+/* sin tipo (o «slide»): deslizamiento corto en la dirección */
 html[data-vt="forward"]::view-transition-old(fx-main) {
   animation: fx-vt-out-l 220ms var(--ease-in-out) both;
 }
@@ -847,6 +883,78 @@ html[data-vt="back"]::view-transition-old(fx-main) {
 }
 html[data-vt="back"]::view-transition-new(fx-main) {
   animation: fx-vt-in-l 440ms var(--ease-out) both;
+}
+/* Cambio de pestaña con profundidad: la pantalla saliente retrocede (escala y se oscurece)
+   y la nueva llega desde el lado de la pestaña, un poco después. */
+html[data-vt-kind="tab"]::view-transition-old(fx-main) {
+  animation: fx-vt-recede 300ms cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+html[data-vt-kind="tab"]::view-transition-new(fx-main) {
+  animation: fx-vt-arrive 480ms cubic-bezier(0.32, 0.72, 0, 1) 50ms both;
+}
+html[data-vt-kind="tab"][data-vt="forward"]::view-transition-new(fx-main) {
+  --vt-from: 56px;
+}
+html[data-vt-kind="tab"][data-vt="back"]::view-transition-new(fx-main) {
+  --vt-from: -56px;
+}
+html[data-vt-kind="tab"][data-vt="forward"]::view-transition-old(fx-main) {
+  --vt-to: -18px;
+}
+html[data-vt-kind="tab"][data-vt="back"]::view-transition-old(fx-main) {
+  --vt-to: 18px;
+}
+/* Cambio de día: lateral corto, sin desenfoque (es la misma pantalla con otros datos) */
+html[data-vt-kind="date"][data-vt="forward"]::view-transition-old(fx-main) {
+  animation: fx-vt-date-out 180ms var(--ease-in-out) both;
+  --vt-to: -20px;
+}
+html[data-vt-kind="date"][data-vt="back"]::view-transition-old(fx-main) {
+  animation: fx-vt-date-out 180ms var(--ease-in-out) both;
+  --vt-to: 20px;
+}
+html[data-vt-kind="date"][data-vt="forward"]::view-transition-new(fx-main) {
+  animation: fx-vt-date-in 360ms var(--ease-out) both;
+  --vt-from: 24px;
+}
+html[data-vt-kind="date"][data-vt="back"]::view-transition-new(fx-main) {
+  animation: fx-vt-date-in 360ms var(--ease-out) both;
+  --vt-from: -24px;
+}
+/* Títulos: el grande se funde en su sitio (grupo propio) mientras el contenido se desliza;
+   si el grande no se veía, el compacto de la cabecera hace el relevo fundiéndose. */
+html[data-vt-kind="tab"][data-vt-title] #page-title {
+  view-transition-name: fx-title;
+}
+html[data-vt-kind="tab"] .top-title {
+  view-transition-name: fx-ttl;
+  transition: none;
+}
+::view-transition-group(fx-title) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+::view-transition-old(fx-title),
+::view-transition-new(fx-title) {
+  /* sin estirar el texto: cada imagen a su tamaño, alineada arriba a la izquierda */
+  inline-size: auto;
+  block-size: auto;
+  object-fit: none;
+  object-position: left top;
+}
+::view-transition-old(fx-title) {
+  animation: fx-vt-title-out 200ms var(--ease-in-out) both;
+}
+::view-transition-new(fx-title) {
+  animation: fx-vt-title-in 380ms var(--ease-out) 90ms both;
+}
+/* en móvil el logo vuelve a la cabecera cuando el compacto se va: se funde en vez de saltar */
+html[data-vt-kind="tab"] .top-brand {
+  view-transition-name: fx-brand;
+}
+::view-transition-group(fx-ttl),
+::view-transition-group(fx-brand) {
+  animation-duration: 240ms;
 }
 /* la barra y la cabecera no parpadean: su estado nuevo se ve en vivo */
 ::view-transition-old(fx-nav),
@@ -940,4 +1048,339 @@ html[data-motion="reduced"] .fx-btn-gold::after {
 }
 .fx-bar.fx-bar-thin {
   height: 6px;
+}
+
+/* ====================== v3 · movimiento y acabado ======================
+   Todo es mejora progresiva: sin soporte, sin JS o con movimiento reducido la interfaz
+   se queda como estaba y el contenido es visible sin depender de ninguna animación.
+
+   Utilidades nuevas para cualquier módulo:
+     .is-busy (o busy(btn) de shell.js)   spinner integrado sin cambiar el ancho
+     .fx-sep                              separador fino que se desvanece en los extremos
+     [data-press]                         hace «pulsable con muelle» cualquier elemento
+     [data-press="off"]                   lo excluye (p. ej. si ya mueve su propio transform)
+     emptyState(t, x, { art })            estado vacío con ilustración (ui.js; icons.js → illustration)
+     animateInsert / animateRemove        altas y bajas de filas con altura animada (motion.js)
+     pulse(el)                            anillo dorado de confirmación (motion.js) */
+
+/* ---------- pulsación: el muelle lo pone motion.js (`scale`); aquí el brillo (también sin movimiento) ---------- */
+.is-pressed:not(:disabled) {
+  filter: brightness(1.12) saturate(1.04);
+}
+
+/* ---------- foco: el anillo se cierra sobre el control en vez de aparecer de golpe ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  :where(html:not([data-motion="reduced"]) :focus-visible) {
+    animation: fx-focus-in 260ms var(--ease-out);
+  }
+}
+@keyframes fx-focus-in {
+  from {
+    outline-offset: 9px;
+    outline-color: transparent;
+  }
+}
+
+/* ---------- desplazamiento (scroll-driven): solo donde el navegador lo soporta ---------- */
+html.fx-js [data-reveal].in.fx-sd {
+  transition: none; /* revelado por desplazamiento o repintado: sin transición escalonada */
+}
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* Cabecera: el vidrio (relleno, desenfoque, filo inferior y sombra) crece con los primeros 72 px */
+    html:not([data-motion="reduced"]) #top,
+    html:not([data-motion="reduced"])[data-scrolled] #top {
+      background: transparent;
+      transition: none; /* una transición taparía a la animación de desplazamiento */
+      animation: fx-top-glass linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 72px;
+    }
+    html:not([data-motion="reduced"]) #top.fx-glass-strong::after {
+      background: var(--glass-fill-strong);
+      opacity: 0;
+      transition: none;
+      animation: fx-top-fill linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 72px;
+    }
+    /* Héroe: paralaje en el hilo del compositor (sustituye al de JS, que mueve --py) */
+    html:not([data-motion="reduced"]) .hero-media {
+      transform: none;
+      animation: fx-parallax linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 400px;
+    }
+  }
+}
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    /* Tarjetas que quedaban por debajo al entrar: aparecen en sus primeros 140 px de recorrido
+       (motion.js: REVEAL_RANGE). fill backwards: pasado el tramo no queda ningún efecto. */
+    html.fx-js:not([data-motion="reduced"]) [data-reveal].fx-sv {
+      animation: fx-reveal-sv cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+      animation-timeline: view(block);
+      animation-range: entry 0% entry 140px;
+    }
+  }
+}
+@keyframes fx-top-glass {
+  from {
+    border-color: transparent;
+    box-shadow: 0 10px 30px -18px rgb(0 0 0 / 0);
+    -webkit-backdrop-filter: blur(0px) saturate(1);
+    backdrop-filter: blur(0px) saturate(1);
+  }
+  to {
+    border-color: var(--glass-border);
+    box-shadow: 0 10px 30px -18px rgb(0 0 0 / 0.8);
+    -webkit-backdrop-filter: var(--top-blur);
+    backdrop-filter: var(--top-blur);
+  }
+}
+@keyframes fx-top-fill {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes fx-parallax {
+  to {
+    translate: 0 48px;
+  }
+}
+@keyframes fx-reveal-sv {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+}
+
+/* ---------- línea de progreso: brillo que recorre la barra mientras carga ---------- */
+.fx-progress > i {
+  overflow: hidden;
+}
+.fx-progress.run:not(.done) > i::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.9), transparent);
+  animation: fx-progress-sheen 1.1s var(--ease-in-out) infinite; /* solo mientras carga */
+}
+@keyframes fx-progress-sheen {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 340% 0;
+  }
+}
+
+/* ---------- botón ocupado: spinner centrado, el contenido se oculta sin cambiar el ancho ---------- */
+:is(button, a, .fx-btn, [role="button"]).is-busy {
+  --busy-ink: var(--ink);
+  position: relative;
+  opacity: 1; /* ocupado no es «desactivado»: no se atenúa ni se desatura */
+  filter: none;
+  color: transparent;
+  pointer-events: none;
+  cursor: progress;
+}
+.fx-btn-gold.is-busy {
+  --busy-ink: var(--on-gold);
+}
+:is(button, a, .fx-btn, [role="button"]).is-busy > * {
+  opacity: 0; /* (opacity y no visibility: el nombre accesible del botón se conserva) */
+}
+:is(button, a, .fx-btn, [role="button"]).is-busy::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 18px;
+  height: 18px;
+  margin: auto;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2.5px solid color-mix(in srgb, var(--busy-ink) 28%, transparent);
+  border-top-color: var(--busy-ink);
+  animation: fx-spin 720ms linear infinite; /* indicador de carga: solo mientras dura */
+}
+@keyframes fx-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* ---------- confirmación (shell.js: confirmButton) ---------- */
+.is-done {
+  pointer-events: none;
+}
+.is-done .btn-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  animation: fx-state-in 520ms var(--ease-spring) both;
+}
+.is-restored {
+  animation: fx-ink-in 280ms var(--ease-out);
+}
+@keyframes fx-state-in {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+@keyframes fx-ink-in {
+  from {
+    color: transparent;
+  }
+}
+/* anillo dorado que se expande desde el contorno (motion.js: pulse) */
+.fx-pulse-ring {
+  position: fixed;
+  z-index: 80;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 2px solid var(--gold-300);
+  box-shadow:
+    0 0 18px 2px rgb(210 181 91 / 0.5),
+    inset 0 0 12px rgb(210 181 91 / 0.35);
+}
+
+/* ---------- esqueleto → contenido: el esqueleto se funde encima mientras aparece lo real ---------- */
+.fx-skeleton-out {
+  z-index: 5;
+  pointer-events: none;
+}
+.fx-from-skeleton > :not(.heading) {
+  animation: fx-fade 380ms var(--ease-out) 60ms backwards;
+}
+@keyframes fx-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ---------- detalles de diseño ---------- */
+/* iconos de las etiquetas de sección en una pastilla de vidrio dorado */
+.eyebrow > svg {
+  box-sizing: content-box;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  padding: 5px;
+  border-radius: 9px;
+  background: rgb(210 181 91 / 0.14);
+  box-shadow: inset 0 0 0 1px rgb(210 181 91 / 0.32);
+  color: var(--gold-text);
+}
+/* separador fino que se desvanece en los extremos */
+.fx-sep,
+.card hr {
+  height: 1px;
+  margin: 16px 0;
+  border: 0;
+  background: linear-gradient(90deg, transparent, var(--line) 14%, var(--line) 86%, transparent);
+}
+/* estado vacío: la marca por defecto pasa a ser una pastilla; con ilustración, composición centrada */
+.empty span.empty-mark {
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-sm);
+  background: rgb(210 181 91 / 0.12);
+  box-shadow: inset 0 0 0 1px rgb(210 181 91 / 0.3);
+  color: var(--gold-text);
+}
+.empty span.empty-mark svg {
+  width: 24px;
+  height: 24px;
+}
+.empty.empty-art {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 4px;
+  padding: 18px 18px 22px;
+  text-align: center;
+  border-style: solid;
+  border-color: var(--line);
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgb(111 27 197 / 0.24), transparent 70%),
+    var(--glass-flat);
+}
+.empty-art .empty-ill {
+  display: block;
+  margin-bottom: 6px;
+}
+.empty-art .empty-ill svg {
+  display: block;
+  width: 120px;
+  height: 88px;
+}
+.empty-art p {
+  margin-inline: auto;
+}
+.ill-soft {
+  fill: rgb(255 244 214 / 0.06);
+}
+.ill-line {
+  fill: none;
+  stroke: var(--violet-text);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ill-faint {
+  fill: none;
+  stroke: rgb(230 214 255 / 0.45);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-dasharray: 3 4;
+}
+.ill-gold {
+  fill: none;
+  stroke: var(--gold-500);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ill-dot {
+  fill: var(--gold-300);
+}
+
+/* ---------- lectura y accesibilidad ---------- */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --top-blur: none;
+  }
+  #notice,
+  .toast-ghost {
+    background: linear-gradient(150deg, #3a0a63, #2a0049);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+html[data-contrast="high"] {
+  --top-blur: none;
+}
+html[data-contrast="high"] :is(#notice, .toast-ghost) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-contrast="high"] .eyebrow > svg,
+html[data-contrast="high"] .empty span.empty-mark {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--gold-text);
+}
+html[data-contrast="high"] .ill-faint {
+  stroke: var(--violet-text);
+}
+@media (forced-colors: active) {
+  .fx-pulse-ring,
+  .fx-progress > i::after {
+    display: none;
+  }
+  :is(button, a, .fx-btn, [role="button"]).is-busy::before {
+    border-color: ButtonText;
+    border-top-color: Highlight;
+  }
 }
