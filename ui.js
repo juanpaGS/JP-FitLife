@@ -1,7 +1,7 @@
 /* ui.js — piezas de interfaz compartidas (HTML como texto) y pequeñas ayudas de
  * movimiento para el shell: dirección de las transiciones, anillos y contadores. */
 import { days, sessions, asDate, monday, shift, matchFor } from "./planner.js";
-import { icon, logo } from "./icons.js";
+import { icon, illustration, logo } from "./icons.js";
 import { esc, num, shortDate } from "./format.js";
 import { countUp, reducedMotion, ring } from "./motion.js";
 
@@ -62,10 +62,19 @@ export const btnClass = (style = "btn") => BUTTON[style] || style;
 export const goto = (page, label, style = "textbtn", extra = "") =>
   `<a class="${btnClass(style)}" href="#${page}" data-page="${page}" ${extra}>${esc(label)} ${icon("arrow", 17)}</a>`;
 
-/** Estado vacío con la marca animada (decorativa). */
-export const emptyState = (title, text, { brand = false } = {}) =>
-  `<div class="empty">${brand ? logo(44, "empty-mark") : `<span class="empty-mark" aria-hidden="true">${icon("sparkle", 44)}</span>`}` +
-  `<b>${esc(title)}</b><p>${esc(text)}</p></div>`;
+/**
+ * Estado vacío. Por defecto, pastilla con un destello; brand: la marca; art: ilustración ligera
+ * (icons.js → ILLUSTRATIONS: chart, plate, training, calendar, trophy, ball) en composición centrada.
+ * Todo lo decorativo va con aria-hidden.
+ */
+export function emptyState(title, text, { brand = false, art = "" } = {}) {
+  const ill = art ? illustration(art) : "";
+  if (ill) return `<div class="empty empty-art"><span class="empty-ill" aria-hidden="true">${ill}</span><b>${esc(title)}</b><p>${esc(text)}</p></div>`;
+  return (
+    `<div class="empty">${brand ? logo(44, "empty-mark") : `<span class="empty-mark" aria-hidden="true">${icon("sparkle", 44)}</span>`}` +
+    `<b>${esc(title)}</b><p>${esc(text)}</p></div>`
+  );
+}
 
 /** Esqueleto mientras se carga un módulo pesado. */
 export const skeletonHTML = (title) =>

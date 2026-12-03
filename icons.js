@@ -59,3 +59,39 @@ export function logo(size = 40, className = "logo-mark") {
     `<circle cx="372" cy="154" r="40" fill="url(#${id("gold")})"/></svg>`
   );
 }
+
+/* Ilustraciones ligeras para estados vacíos (120×88, solo trazos; colores en theme.css: .ill-*).
+   Decorativas: aria-hidden. Nombres: chart, plate, training, calendar, trophy, ball. */
+const SOFT = '<ellipse class="ill-soft" cx="60" cy="46" rx="54" ry="36"/>';
+const scenes = {
+  chart:
+    '<path class="ill-faint" d="M24 50h78M24 32h78"/><path class="ill-line" d="M22 14v56h82"/>' +
+    '<path class="ill-gold" d="M30 62l16-14 14 8 22-24 14-8"/>' +
+    '<circle class="ill-dot" cx="46" cy="48" r="3"/><circle class="ill-dot" cx="82" cy="32" r="3"/><circle class="ill-dot" cx="96" cy="24" r="4.5"/>',
+  plate:
+    '<circle class="ill-line" cx="60" cy="46" r="24"/><circle class="ill-faint" cx="60" cy="46" r="15"/>' +
+    '<path class="ill-gold" d="M52 52c1-9 9-14 18-12-1 9-9 14-18 12zM53 51l12-8"/>' +
+    '<path class="ill-line" d="M24 22v14M29 22v14M34 22v14M24 36a5 5 0 0 0 10 0M29 41v29"/>' +
+    '<path class="ill-line" d="M94 70V22c6 4 8 13 8 22h-8"/>',
+  training:
+    '<path class="ill-faint" d="M14 70h92"/><path class="ill-line" d="M38 44h44"/>' +
+    '<rect class="ill-line" x="27" y="30" width="10" height="28" rx="3"/><rect class="ill-line" x="83" y="30" width="10" height="28" rx="3"/>' +
+    '<rect class="ill-line" x="19" y="36" width="8" height="16" rx="2.5"/><rect class="ill-line" x="93" y="36" width="8" height="16" rx="2.5"/>' +
+    '<path class="ill-gold" d="M60 12v10M55 17h10"/>',
+  calendar:
+    '<rect class="ill-line" x="30" y="20" width="60" height="52" rx="8"/><path class="ill-line" d="M30 34h60M44 14v12M76 14v12"/>' +
+    '<path class="ill-gold" d="M48 52l8 8 16-16"/>',
+  trophy:
+    '<path class="ill-line" d="M44 18h32v14a16 16 0 0 1-32 0zM44 22h-7v3a9 9 0 0 0 9 9M76 22h7v3a9 9 0 0 1-9 9M60 48v10M50 68h20v-4a6 6 0 0 0-6-6h-8a6 6 0 0 0-6 6z"/>' +
+    '<path class="ill-gold" d="M60 24.5l1.5 4.4 4.7.1-3.7 2.8 1.3 4.5-3.8-2.7-3.8 2.7 1.3-4.5-3.7-2.8 4.7-.1z"/>',
+  ball:
+    '<ellipse class="ill-faint" cx="60" cy="77" rx="18" ry="3"/><circle class="ill-line" cx="60" cy="44" r="24"/>' +
+    '<path class="ill-faint" d="M60 34V20M69.5 40.9l13.3-4.3M65.9 52.1l8.2 11.3M54.1 52.1l-8.2 11.3M50.5 40.9l-13.3-4.3"/>' +
+    '<path class="ill-gold" d="M60 34l9.5 6.9-3.6 11.2H54.1l-3.6-11.2z"/>',
+};
+export const ILLUSTRATIONS = Object.freeze(Object.keys(scenes));
+/** SVG de la ilustración `name` (cadena vacía si no existe). */
+export const illustration = (name) =>
+  Object.hasOwn(scenes, name)
+    ? `<svg class="ill ill-${name}" width="120" height="88" viewBox="0 0 120 88" aria-hidden="true" focusable="false">${SOFT}${scenes[name]}</svg>`
+    : "";

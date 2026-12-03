@@ -1386,6 +1386,91 @@ input[type="radio"] {
   accent-color: var(--gold-500);
   flex: none;
 }
+/* Casillas y radios visibles dibujados a mano: el ✓ se traza en dos trazos y el punto del radio
+   crece con muelle. Con transiciones (no animaciones): al repintar la pantalla no se re-dibujan.
+   Se excluyen los interruptores y los inputs ocultos de chips, segmentados y escalas.
+   :where() = especificidad 0, así cualquier estilo propio de un módulo manda. */
+:where(input[type="checkbox"], input[type="radio"]):where(:not([role="switch"], .checks input, .segmented input, .scale-opts input, .switchrow input)) {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  box-sizing: border-box;
+  margin: 1px 0 0;
+  border: 2px solid var(--control);
+  border-radius: 7px;
+  background: rgb(255 244 214 / 0.06);
+  color: var(--on-gold);
+  cursor: pointer;
+  vertical-align: middle;
+  transition:
+    background-color var(--dur-2) var(--ease-out),
+    border-color var(--dur-2) var(--ease-out),
+    box-shadow var(--dur-2) var(--ease-out);
+}
+:where(input[type="radio"]):where(:not(.checks input, .segmented input, .scale-opts input)) {
+  border-radius: 50%;
+}
+:where(input[type="checkbox"], input[type="radio"]):where(:not([role="switch"], .checks input, .segmented input, .scale-opts input, .switchrow input)):checked {
+  border-color: transparent;
+  background: var(--gold-fill);
+  box-shadow: 0 0 0 4px rgb(210 181 91 / 0.18);
+}
+/* trazos del ✓ (caja interior de 18 px): A(4, 9.5) → B(7.5, 13) → C(14, 5.5), grosor 2,5 px */
+:where(input[type="checkbox"]):where(:not([role="switch"], .checks input, .switchrow input))::before,
+:where(input[type="checkbox"]):where(:not([role="switch"], .checks input, .switchrow input))::after {
+  content: "";
+  position: absolute;
+  height: 2.5px;
+  border-radius: 2px;
+  background: currentColor;
+  transform-origin: 1.25px 50%;
+  scale: 0 1;
+  transition: scale 90ms var(--ease-out);
+}
+:where(input[type="checkbox"]):where(:not([role="switch"], .checks input, .switchrow input))::before {
+  left: 2.75px;
+  top: 8.25px;
+  width: 7.45px;
+  rotate: 45deg;
+}
+:where(input[type="checkbox"]):where(:not([role="switch"], .checks input, .switchrow input))::after {
+  left: 6.25px;
+  top: 11.75px;
+  width: 12.42px;
+  rotate: -49.1deg;
+}
+:where(input[type="checkbox"]):where(:not([role="switch"], .checks input, .switchrow input)):checked::before {
+  scale: 1 1;
+  transition: scale 130ms cubic-bezier(0.5, 0, 1, 1);
+}
+:where(input[type="checkbox"]):where(:not([role="switch"], .checks input, .switchrow input)):checked::after {
+  scale: 1 1;
+  transition: scale 220ms var(--ease-out) 120ms;
+}
+/* punto del radio */
+:where(input[type="radio"]):where(:not(.checks input, .segmented input, .scale-opts input))::before {
+  content: "";
+  position: absolute;
+  inset: 4.5px;
+  border-radius: 50%;
+  background: currentColor;
+  scale: 0;
+  transition: scale 160ms var(--ease-out);
+}
+:where(input[type="radio"]):where(:not(.checks input, .segmented input, .scale-opts input)):checked::before {
+  scale: 1;
+  transition: scale 420ms var(--ease-spring);
+}
+@media (forced-colors: active) {
+  :where(input[type="checkbox"], input[type="radio"]) {
+    appearance: auto;
+    -webkit-appearance: auto;
+  }
+  :where(input[type="checkbox"], input[type="radio"])::before,
+  :where(input[type="checkbox"], input[type="radio"])::after {
+    display: none;
+  }
+}
 [aria-invalid="true"] {
   border-color: var(--danger) !important;
   border-width: 2px !important;
@@ -1592,6 +1677,63 @@ details[open] > summary::before {
   color: var(--on-gold);
   box-shadow: var(--gold-shadow);
 }
+/* Píldora que se desliza entre opciones (donde hay :has): la etiqueta marcada queda transparente
+   y la píldora (::before) viaja con muelle; motion.js añade .is-moving para que se estire al saltar. */
+@supports selector(:has(*)) {
+  .segmented {
+    --n: 3;
+    --i: 0;
+    position: relative;
+    isolation: isolate;
+  }
+  .segmented:has(> label:nth-of-type(4)) {
+    --n: 4;
+  }
+  .segmented:not(:has(> label:nth-of-type(3))) {
+    --n: 2;
+  }
+  .segmented:has(> label:nth-of-type(2) input:checked) {
+    --i: 1;
+  }
+  .segmented:has(> label:nth-of-type(3) input:checked) {
+    --i: 2;
+  }
+  .segmented:has(> label:nth-of-type(4) input:checked) {
+    --i: 3;
+  }
+  .segmented::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: 4px;
+    bottom: 4px;
+    left: 4px;
+    width: calc((100% - 8px - (var(--n) - 1) * 4px) / var(--n));
+    border-radius: calc(var(--r-md) - 4px);
+    background: var(--gold-fill);
+    box-shadow: var(--gold-shadow);
+    translate: calc(var(--i) * (100% + 4px)) 0;
+    transition: translate 560ms var(--ease-spring);
+  }
+  .segmented:not(:has(input:checked))::before {
+    opacity: 0;
+  }
+  .segmented.is-moving::before {
+    animation: fx-seg-stretch 520ms var(--ease-out);
+  }
+  .segmented label {
+    transition: color var(--dur-2) var(--ease-out);
+  }
+  .segmented label:has(input:checked) {
+    background: transparent;
+    box-shadow: none;
+  }
+}
+@keyframes fx-seg-stretch {
+  35% {
+    scale: 1.07 0.9;
+  }
+}
 .segmented label:has(input:focus-visible) {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
@@ -1642,18 +1784,29 @@ details[open] > summary::before {
   left: 3px;
   width: 23px;
   height: 23px;
-  border-radius: 50%;
+  border-radius: var(--r-pill);
   background: var(--ink);
   box-shadow: 0 2px 6px color-mix(in srgb, var(--violet-900) 40%, transparent);
-  transition: transform var(--dur-3) var(--ease-spring);
+  transform-origin: left center;
+  transition:
+    transform 480ms var(--ease-spring),
+    scale 300ms var(--ease-spring),
+    background-color var(--dur-2) var(--ease-out);
 }
 .switchrow input:checked {
   background: var(--gold-500);
   border-color: transparent;
+  box-shadow: 0 0 14px -2px rgb(210 181 91 / 0.55);
 }
 .switchrow input:checked::after {
   transform: translateX(20px);
+  transform-origin: right center;
   background: var(--on-gold);
+}
+/* interruptor líquido: al apretarlo la bola se estira hacia donde va a ir (como en iOS) */
+.switchrow:active input::after,
+.switchrow input:active::after {
+  scale: 1.24 1;
 }
 .preview {
   margin: 14px 0 0;
@@ -1973,6 +2126,8 @@ details[open] > summary::before {
 }
 
 /* ------------------------ diálogo y aviso temporal ---------------------- */
+/* dialog.js pone data-mode: «float» (escritorio: nace del botón que lo abre) o «sheet»
+   (móvil: hoja inferior con asa que se arrastra hacia abajo para cerrar). */
 dialog,
 dialog.fx-glass-strong {
   position: fixed; /* .fx-glass pone relative: en la capa superior debe ser fixed */
@@ -1980,7 +2135,8 @@ dialog.fx-glass-strong {
   margin: auto;
   width: min(520px, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
-  overflow: auto;
+  overflow: hidden auto; /* sin desplazamiento lateral por un píxel de redondeo */
+  overscroll-behavior: contain;
   color: var(--ink);
   border-radius: var(--r-lg);
 }
@@ -1991,30 +2147,61 @@ dialog::backdrop {
   background: color-mix(in srgb, var(--violet-900) 60%, transparent);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
-  animation: fx-fade 300ms var(--ease-out);
+  /* --drag (0–1) lo pone el arrastre de la hoja: el fondo se aclara a la vez que baja */
+  opacity: calc(1 - var(--drag, 0) * 0.85);
+  animation: fx-fade 320ms var(--ease-out);
+  transition: opacity 320ms var(--ease-out);
 }
-/* hoja inferior en móvil */
-@media (max-width: 599.98px) {
-  dialog {
-    width: 100%;
-    max-width: none;
-    margin: auto 0 0;
-    border-bottom-left-radius: 0;
-    border-bottom-right-radius: 0;
-    max-height: calc(100dvh - var(--safe-top) - 24px);
-  }
-  .dialog-card {
-    padding-bottom: calc(20px + var(--safe-bottom));
-  }
-  .dialog-card::before {
-    content: "";
-    display: block;
-    width: 40px;
-    height: 5px;
-    margin: -8px auto 14px;
-    border-radius: 3px;
-    background: var(--control);
-  }
+dialog.is-dragging::backdrop {
+  transition: none;
+}
+dialog.is-closing::backdrop {
+  animation: fx-fade-out 300ms var(--ease-out) forwards;
+}
+/* hoja inferior (móvil). #dialog gana a «dialog.fx-glass-strong» (antes esta regla no llegaba a aplicarse). */
+#dialog[data-mode="sheet"] {
+  width: 100%;
+  max-width: none;
+  margin: auto 0 0;
+  max-height: calc(100dvh - var(--safe-top) - 12px);
+  border-bottom-width: 0;
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+}
+#dialog[data-mode="sheet"] .dialog-card {
+  padding-top: 0;
+  padding-bottom: calc(20px + var(--safe-bottom));
+}
+/* asa: zona de arrastre de 32 px de alto y todo el ancho (con el título, más de 44 px) */
+.sheet-grip {
+  display: none;
+}
+#dialog[data-mode="sheet"] .sheet-grip {
+  display: grid;
+  place-items: center;
+  height: 32px;
+  margin: 0 -24px 2px;
+  cursor: grab;
+  touch-action: none;
+}
+.sheet-grip i {
+  width: 40px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--control);
+  transition: scale var(--dur-2) var(--ease-spring);
+}
+#dialog[data-mode="sheet"] .dialog-card > h2 {
+  touch-action: none; /* el título también arrastra la hoja */
+}
+#dialog.is-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+}
+#dialog.is-dragging .sheet-grip {
+  cursor: grabbing;
+}
+#dialog.is-dragging .sheet-grip i {
+  scale: 1.25 1;
 }
 .dialog-card {
   padding: 24px;
@@ -2077,42 +2264,95 @@ dialog::backdrop {
   font-weight: 650;
 }
 
-/* toast de vidrio */
-#notice {
+/* toast de vidrio (shell.js). Centrado con márgenes automáticos para que translate/scale
+   (entrada con muelle, arrastre para descartar, pila) no se mezclen con el centrado. */
+#notice,
+.toast-ghost {
   position: fixed;
   z-index: 60;
-  left: 50%;
+  left: 0;
+  right: 0;
   bottom: calc(var(--bar-h) + var(--bar-gap) + 14px);
   display: flex;
   align-items: center;
   gap: 10px;
   width: max-content;
   max-width: min(92vw, 520px);
+  margin-inline: auto;
   padding: 12px 20px 12px 14px;
+  border: 1px solid var(--glass-border);
   border-radius: var(--r-pill);
+  background: var(--glass-fill-strong);
+  box-shadow: var(--glass-shadow), 0 18px 40px -18px rgb(10 0 20 / 0.9);
+  -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  backdrop-filter: blur(30px) saturate(1.8);
+  color: var(--ink);
   font-weight: 650;
+  line-height: 1.35;
+}
+#notice {
   opacity: 0;
-  transform: translate(-50%, 16px) scale(0.96);
+  translate: 0 18px;
+  scale: 0.94;
   pointer-events: none;
+  /* salida: rápida y sin rebote */
   transition:
-    opacity var(--dur-2) var(--ease-out),
-    transform var(--dur-3) var(--ease-spring);
+    opacity 200ms var(--ease-out),
+    translate 240ms cubic-bezier(0.4, 0, 1, 1),
+    scale 240ms cubic-bezier(0.4, 0, 1, 1);
 }
 @media (min-width: 900px) {
-  #notice {
-    left: calc(50% + var(--side-w) / 2);
+  #notice,
+  .toast-ghost {
+    left: var(--side-w);
     bottom: 28px;
   }
 }
 #notice:empty {
   padding: 0;
   border-width: 0;
+  box-shadow: none;
 }
 #notice.visible {
   opacity: 1;
-  transform: translate(-50%, 0);
+  translate: 0 0;
+  scale: 1;
+  pointer-events: auto;
+  touch-action: none; /* se arrastra hacia un lado o hacia abajo para descartarlo */
+  cursor: grab;
+  /* entrada: muelle */
+  transition:
+    opacity 240ms var(--ease-out),
+    translate 600ms var(--ease-spring),
+    scale 600ms var(--ease-spring);
 }
-#notice .toast-icon {
+#notice.is-dragging {
+  cursor: grabbing;
+  transition: none;
+}
+/* avisos anteriores: se apilan detrás con profundidad (máx. 2, ocultos a lectores de pantalla) */
+.toast-ghost {
+  z-index: 59;
+  pointer-events: none;
+  translate: 0 calc(var(--depth, 0) * -10px);
+  scale: calc(1 - var(--depth, 0) * 0.05);
+  opacity: calc(1 - var(--depth, 0) * 0.3);
+  transition:
+    translate 480ms var(--ease-spring),
+    scale 480ms var(--ease-spring),
+    opacity 300ms var(--ease-out);
+}
+.toast-ghost > * {
+  transition: opacity 200ms var(--ease-out);
+}
+.toast-ghost.back > * {
+  opacity: 0;
+}
+.toast-ghost.out {
+  opacity: 0;
+  scale: 0.9;
+}
+:is(#notice, .toast-ghost) .toast-icon {
   flex: none;
   display: grid;
   place-items: center;
@@ -2122,10 +2362,10 @@ dialog::backdrop {
   background: var(--gold-fill);
   color: var(--on-gold);
 }
-#notice .toast-icon.warn {
+:is(#notice, .toast-ghost) .toast-icon.warn {
   background: var(--danger);
 }
-#notice .fx-check {
+:is(#notice, .toast-ghost) .fx-check {
   width: 18px;
   height: 18px;
 }
@@ -2397,6 +2637,9 @@ html[data-text="large"] .macros {
   .day-blob,
   .tour-hole {
     forced-color-adjust: none;
+  }
+  .segmented::before {
+    display: none;
   }
   .track i {
     background: Highlight;

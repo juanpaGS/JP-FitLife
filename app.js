@@ -29,7 +29,7 @@ import { progressHTML, bindProgress, fillCharts } from "./progress.js";
 import { profileHTML, bindProfile } from "./profile.js";
 import { markExported, markSetup, shouldShowTour, uiAttributes, uiPrefs } from "./meta.js";
 import { watchForUpdates, createUpdateChecker } from "./update.js";
-import { initMotion, hideSplash, reveal, viewTransition, reducedMotion } from "./motion.js";
+import { initMotion, hideSplash, reveal, settle, viewTransition, reducedMotion, captureSkeleton, releaseSkeleton } from "./motion.js";
 import { startTour } from "./tour.js";
 
 /* ------------------------------ estado ---------------------------------- */
@@ -392,6 +392,8 @@ function render(options = {}) {
     return;
   }
   main.removeAttribute("aria-busy");
+  // Si había esqueleto, se queda encima un instante y se funde mientras aparece el contenido.
+  const skeleton = captureSkeleton(main);
   if (opts.enter) resetValues();
   if (page === "dashboard") {
     main.innerHTML = dashboardHTML(app);
@@ -415,7 +417,8 @@ function render(options = {}) {
   }
   // Revelado escalonado solo al entrar en una pantalla, nunca al repintar por un cambio.
   if (opts.enter) reveal(main);
-  else main.querySelectorAll("[data-reveal]").forEach((el) => el.classList.add("in"));
+  else settle(main);
+  releaseSkeleton(skeleton, main);
   animateValues(main);
   placeDayBlob(main, prevDay, !opts.enter);
   watchTitle();
@@ -437,9 +440,10 @@ function move(id, { push = true } = {}) {
     page = id;
     render({ enter: changed });
     window.scrollTo(0, 0);
+    delete document.documentElement.dataset.titleOff; // arriba del todo: vuelve el título grande
     // El foco pasa al título de la página: se anuncia y el siguiente Tab entra en el contenido.
     (document.querySelector("#page-title") || main).focus({ preventScroll: true });
-  }, dir);
+  }, dir, { kind: "tab" });
   const link = document.querySelector(`#sidebar .nav[data-page="${id}"]`);
   if (changed && link && !reducedMotion()) {
     link.classList.remove("bump");
@@ -458,7 +462,7 @@ function changeDate(next, { focus, scope } = {}) {
     date = next;
     rememberDate();
     render({ focus, fromDay: scope === "day" ? fromDay : -1 });
-  }, dir);
+  }, dir, { kind: "date" });
   if (t) t.finished.finally(() => delete root.dataset.vtScope).catch(() => {});
   else delete root.dataset.vtScope;
 }
