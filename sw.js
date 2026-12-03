@@ -7,7 +7,7 @@
  */
 'use strict';
 
-const CACHE_VERSION = 'v57de7532a6'; // generado por tools/update-sw.mjs
+const CACHE_VERSION = 'v990f8b4207'; // generado por tools/update-sw.mjs
 const CACHE_PREFIX = 'fitlife-' + self.registration.scope + '-';
 const PRECACHE = `${CACHE_PREFIX}precache-${CACHE_VERSION}`;
 const RUNTIME = `${CACHE_PREFIX}runtime-${CACHE_VERSION}`;
@@ -30,6 +30,7 @@ const CORE = [
   'forms.js',
   'icons.js',
   'insights.js',
+  'merge.js',
   'meta.js',
   'motion.js',
   'nutrition.css',
@@ -41,6 +42,7 @@ const CORE = [
   'reminder.js',
   'shell.js',
   'state.js',
+  'storage.js',
   'style.css',
   'theme.css',
   'tour.js',

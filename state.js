@@ -12,7 +12,9 @@ import { validFootball, normalizeFootball } from "./football.js";
 
 export const STORAGE_KEY = "fitlife.personal.v1";
 export const BACKUP_KEY = "fitlife.personal.v1.backup-corrupto";
-export const MAX_IMPORT_BYTES = 5_000_000;
+// Con IndexedDB los datos ya no están limitados a los ~5 MB de localStorage: el
+// tope de lectura (copias y estado guardado) es mucho mayor que cualquier historial real.
+export const MAX_IMPORT_BYTES = 50_000_000;
 // Claves permitidas en la raíz; cualquier otra se elimina al cargar o importar.
 export const ROOT_KEYS = Object.freeze([
   "version",
@@ -29,7 +31,7 @@ export const ROOT_KEYS = Object.freeze([
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const LIMITS = Object.freeze({
   depth: 14,
-  nodes: 400_000,
+  nodes: 2_000_000,
   string: 20_000,
   array: 20_000,
   keys: 20_000,
@@ -414,8 +416,9 @@ export function createStore(storage, validators = {}, now = () => new Date()) {
         storage.setItem(STORAGE_KEY, text);
         stored = storage.getItem(STORAGE_KEY);
       } catch (error) {
+        // «stale»: otra pestaña guardó datos más nuevos (storage.js); no se sobrescriben.
         throw Object.assign(new Error("storage failed"), {
-          code: "storage",
+          code: error?.code === "stale" ? "stale" : "storage",
           cause: error,
         });
       }
@@ -481,6 +484,12 @@ export function createStore(storage, validators = {}, now = () => new Date()) {
         }
       }
       removeBackup(storage);
+      // La fachada de storage.js vacía también IndexedDB y el espejo de localStorage.
+      try {
+        storage.clearAll?.();
+      } catch {
+        /* lo anterior ya borró las claves conocidas */
+      }
       store.state = defaults();
       store.status = "empty";
       store.bad = [];
